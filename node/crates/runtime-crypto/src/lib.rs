@@ -33,3 +33,6 @@ pub mod ordinary_v3;
 
 /// Verification counts and time, for the node's metrics.
 pub mod stats;
+
+/// Tower checkpoint-certificate and committee-rotation signature verification.
+pub mod tower;
