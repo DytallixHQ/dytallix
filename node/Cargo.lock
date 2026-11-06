@@ -498,10 +498,8 @@ dependencies = [
  "blake3",
  "dytallix-protocol-types",
  "fips204",
- "hex",
  "once_cell",
  "rand_core",
- "serde_json",
  "thiserror",
  "tracing",
 ]

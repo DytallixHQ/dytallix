@@ -190,46 +190,110 @@ fn verifies(chain_id: &str, public_key: &[u8], encoded: &[u8]) -> bool {
     }
 }
 
+/// Lowercase hex, so the runtime-crypto crate needs no `hex` dev-dependency.
+fn to_hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn from_hex(text: &str) -> Vec<u8> {
+    assert!(text.len() % 2 == 0, "odd hex length");
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex digit"))
+        .collect()
+}
+
+/// The vector file: a JSON array of flat objects with keys in sorted order,
+/// two-space indent and a trailing newline (the layout `serde_json` pretty
+/// printing gives, which the Go test reads with `encoding/json`).
+fn render_vectors(vectors: &[Vector]) -> String {
+    let objects: Vec<String> = vectors
+        .iter()
+        .map(|v| {
+            format!(
+                "  {{\n    \"chain_id\": \"{CHAIN_ID}\",\n    \"encoded_hex\": \"{}\",\n    \"expect_valid\": {},\n    \"name\": \"{}\",\n    \"public_key_hex\": \"{}\"\n  }}",
+                to_hex(&v.encoded),
+                v.expect_valid,
+                v.name,
+                to_hex(&v.public_key)
+            )
+        })
+        .collect();
+    format!("[\n{}\n]\n", objects.join(",\n"))
+}
+
+struct Case {
+    name: String,
+    chain_id: String,
+    public_key: Vec<u8>,
+    encoded: Vec<u8>,
+    expect_valid: bool,
+}
+
+/// Parse the flat array of flat objects written by `render_vectors`. Values are
+/// strings without escapes (names, ids, hex) or booleans.
+fn parse_vectors(text: &str) -> Vec<Case> {
+    fn raw<'a>(object: &'a str, key: &str) -> &'a str {
+        let marker = format!("\"{key}\": ");
+        let start = object
+            .find(&marker)
+            .unwrap_or_else(|| panic!("missing {key}"))
+            + marker.len();
+        let rest = &object[start..];
+        let end = rest.find(['\n', ',']).unwrap_or(rest.len());
+        rest[..end].trim()
+    }
+    fn string(object: &str, key: &str) -> String {
+        let value = raw(object, key);
+        value
+            .strip_prefix('"')
+            .and_then(|v| v.strip_suffix('"'))
+            .unwrap_or_else(|| panic!("{key} is not a string"))
+            .to_string()
+    }
+    let body = text.trim();
+    let body = body
+        .strip_prefix('[')
+        .and_then(|b| b.strip_suffix(']'))
+        .expect("array");
+    body.split("},")
+        .map(|object| Case {
+            name: string(object, "name"),
+            chain_id: string(object, "chain_id"),
+            public_key: from_hex(&string(object, "public_key_hex")),
+            encoded: from_hex(&string(object, "encoded_hex")),
+            expect_valid: match raw(object, "expect_valid") {
+                "true" => true,
+                "false" => false,
+                other => panic!("expect_valid is {other}"),
+            },
+        })
+        .collect()
+}
+
 #[test]
 fn writes_cross_implementation_vectors() {
     let path = vectors_path();
     if std::env::var("TOWER_WRITE_VECTORS").as_deref() == Ok("1") {
-        let cases: Vec<serde_json::Value> = generated_vectors()
-            .iter()
-            .map(|v| {
-                serde_json::json!({
-                    "name": v.name,
-                    "chain_id": CHAIN_ID,
-                    "public_key_hex": hex::encode(&v.public_key),
-                    "encoded_hex": hex::encode(&v.encoded),
-                    "expect_valid": v.expect_valid,
-                })
-            })
-            .collect();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let mut text = serde_json::to_string_pretty(&cases).unwrap();
-        text.push('\n');
-        std::fs::write(&path, text).unwrap();
+        std::fs::write(&path, render_vectors(&generated_vectors())).unwrap();
         return;
     }
 
     let text =
         std::fs::read_to_string(&path).expect("vectors; regenerate with TOWER_WRITE_VECTORS=1");
-    let file: Vec<serde_json::Value> = serde_json::from_str(&text).unwrap();
+    let file = parse_vectors(&text);
     let expected = generated_vectors();
     assert_eq!(file.len(), expected.len());
     for (case, want) in file.iter().zip(&expected) {
-        assert_eq!(case["name"], want.name);
-        assert_eq!(case["chain_id"], CHAIN_ID);
-        let public_key = hex::decode(case["public_key_hex"].as_str().unwrap()).unwrap();
-        let encoded = hex::decode(case["encoded_hex"].as_str().unwrap()).unwrap();
+        assert_eq!(case.name, want.name);
+        assert_eq!(case.chain_id, CHAIN_ID);
         // The key is the deterministic seed-7 key, not whatever the file claims.
-        assert_eq!(public_key, want.public_key, "{}", want.name);
-        let expect_valid = case["expect_valid"].as_bool().unwrap();
-        assert_eq!(expect_valid, want.expect_valid, "{}", want.name);
+        assert_eq!(case.public_key, want.public_key, "{}", want.name);
+        assert_eq!(case.expect_valid, want.expect_valid, "{}", want.name);
         assert_eq!(
-            verifies(CHAIN_ID, &public_key, &encoded),
-            expect_valid,
+            verifies(CHAIN_ID, &case.public_key, &case.encoded),
+            case.expect_valid,
             "{}",
             want.name
         );
