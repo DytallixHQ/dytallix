@@ -338,6 +338,23 @@ impl SharedBlockMeter {
         self.expiry = next;
         Ok(())
     }
+    /// Signature checks with no gas, bytes or fee of their own (tower
+    /// transactions, Towers plan 1). Over the block's budget the meter faults
+    /// and the block is refused, as for any other work.
+    pub(crate) fn charge_signatures(&mut self, signatures: u64) -> Result<()> {
+        self.adjust(
+            ResourceUsage::default(),
+            ResourceUsage {
+                gas: 0,
+                bytes: 0,
+                signatures,
+            },
+        )
+    }
+    /// Signature checks the block can still take.
+    pub(crate) fn signature_room(&self) -> u64 {
+        self.limits.signatures.saturating_sub(self.usage.signatures)
+    }
     /// Malformed ordinary framing has no transaction body or signed gas limit.
     /// The transport must already enforce its explicit input-size bound.
     pub(crate) fn rejected_wire(&mut self, bytes: u64, profile: &FeeProfile) -> Result<()> {

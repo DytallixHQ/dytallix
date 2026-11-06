@@ -64,6 +64,7 @@ pub mod kit_replacement;
 pub mod release_handover;
 pub mod root_authority;
 pub mod tower_state;
+pub mod tower_execution;
 
 // Deterministic genesis builder (E05-d), rehearsal only.
 pub mod genesis_build;

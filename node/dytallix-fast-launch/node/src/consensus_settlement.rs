@@ -640,6 +640,10 @@ pub enum WireTransaction {
     KitReplacement {
         control: Vec<u8>,
     },
+    /// A checkpoint certificate, committee rotation or certificate conflict
+    /// (Towers plan 1). Carried in the typed outer transport.
+    #[serde(skip)]
+    Tower(crate::tower_execution::TowerTx),
 }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -2491,6 +2495,16 @@ fn wire(config: &ConsensusConfig, raw: &[u8]) -> Result<WireTransaction> {
                     envelope_base64: value.envelope_base64,
                 })
             }
+            // Recognised with or without a tower section, so a chain without
+            // one refuses them as TOWER_INACTIVE.
+            kind @ (crate::tower_execution::CERTIFICATE_KIND
+            | crate::tower_execution::ROTATION_KIND
+            | crate::tower_execution::CONFLICT_KIND) => {
+                let bytes = recovery_bytes(&value.envelope_base64)?;
+                Ok(WireTransaction::Tower(
+                    crate::tower_execution::decode_tower(kind, &bytes)?,
+                ))
+            }
             _ => anyhow::bail!("Unsupported ordinary transport type"),
         };
     }
@@ -2987,6 +3001,12 @@ fn combined_transaction(
             Ok((TxResult::from_recovery(&result)?, reservation))
         }
         Ok(WireTransaction::EpochObservation { .. }) => Ok((TxResult::observation(), None)),
+        // No fee, so no reservation; the shared meter counts its signature
+        // checks.
+        Ok(WireTransaction::Tower(tx)) => Ok((
+            tower_transaction(config, &tx, height, staged, Some(shared))?,
+            None,
+        )),
         _ => {
             let before = shared.usage().gas;
             shared.rejected_wire(raw.len() as u64, &state.config.fee_profile)?;
@@ -3059,6 +3079,9 @@ fn candidate_keys(config: &ConsensusConfig, raw: &[u8], state: &OrdinaryState) -
                 keys.operations.push(hex::encode(sponsor.operation_id));
             }
         }
+        // A tower transaction changes only `staged.tower`, which rolls back
+        // with the staged settlement.
+        Ok(WireTransaction::Tower(_)) => {}
         _ => {}
     }
     keys
@@ -3349,6 +3372,7 @@ fn block_activity(
             Ok(WireTransaction::UpgradeControl { .. }) => ("root_control", Some("upgrade")),
             Ok(WireTransaction::HandoverControl { .. }) => ("root_control", Some("handover")),
             Ok(WireTransaction::KitReplacement { .. }) => ("root_control", Some("kit_replacement")),
+            Ok(WireTransaction::Tower(_)) => ("tower", None),
             Err(_) => ("other", None),
         };
         activity.transactions.push((kind, ok));
@@ -3368,6 +3392,38 @@ fn replacement_result() -> TxResult {
         gas_used: 0,
         log: "Kit replacement recorded".into(),
     }
+}
+/// An admitted tower transaction: no gas, no receipt (Towers plan 1).
+fn tower_result() -> TxResult {
+    TxResult {
+        code: 0,
+        gas_wanted: 0,
+        gas_used: 0,
+        log: "Tower transaction recorded".into(),
+    }
+}
+/// Run a tower transaction in the block at `height` on `staged`: admitted,
+/// its effect is staged; refused, the result carries the rule.
+fn tower_transaction(
+    config: &ConsensusConfig,
+    tx: &crate::tower_execution::TowerTx,
+    height: u64,
+    staged: &mut Settlement,
+    meter: Option<&mut SharedBlockMeter>,
+) -> Result<TxResult> {
+    Ok(
+        match crate::tower_execution::execute(
+            config.tower.as_ref(),
+            &config.chain_id,
+            staged,
+            height,
+            tx,
+            meter,
+        )? {
+            Ok(()) => tower_result(),
+            Err(rule) => TxResult::invalid(rule.0),
+        },
+    )
 }
 fn emergency_state(
     storage: &Storage,
@@ -5536,6 +5592,21 @@ impl ConsensusApplication {
                 WireTransaction::EpochObservation { .. } => {
                     anyhow::bail!("Epoch observations are derived by the proposer, not submitted");
                 }
+                WireTransaction::Tower(tx) => {
+                    verify_recovery(&self.storage)?;
+                    let height = current_info(&self.storage)?
+                        .height
+                        .checked_add(1)
+                        .context("Height exhausted")?;
+                    let mut staged = Settlement::new(self.storage.clone());
+                    Ok(Some(tower_transaction(
+                        &self.config,
+                        &tx,
+                        height,
+                        &mut staged,
+                        None,
+                    )?))
+                }
             }
         };
         // The records of helpers that fail inside the check are held for the
@@ -5629,7 +5700,8 @@ impl ConsensusApplication {
                 | WireTransaction::EmergencyControl { .. }
                 | WireTransaction::UpgradeControl { .. }
                 | WireTransaction::HandoverControl { .. }
-                | WireTransaction::KitReplacement { .. })
+                | WireTransaction::KitReplacement { .. }
+                | WireTransaction::Tower(_))
         ) {
             return self.check_tx_result(raw);
         }
@@ -5805,6 +5877,19 @@ impl ConsensusApplication {
                         }
                     }
                 }
+                // One certificate per epoch, the first offered; the key
+                // cannot collide with a hex authorization id.
+                Ok(WireTransaction::Tower(tx)) => {
+                    let fresh = match &tx {
+                        crate::tower_execution::TowerTx::Certificate(c) => {
+                            seen.insert(format!("tower-epoch:{}", c.epoch))
+                        }
+                        _ => true,
+                    };
+                    if fresh {
+                        signed.push(raw);
+                    }
+                }
                 _ => {}
             }
         }
@@ -5828,12 +5913,23 @@ impl ConsensusApplication {
             .map(|book| book.begin_block(height))
             .transpose()?;
         let mut proposal_state = Settlement::new(self.storage.clone());
+        // Tower transactions run in order on their own staged state, as the
+        // block will run them; a refused one is left out.
+        let mut tower_state = Settlement::new(self.storage.clone());
         for raw in signed {
             if out.len() >= self.config.max_txs {
                 break;
             }
             if raw.len() <= limit - size {
-                if let Some(book) = &proposal_recovery {
+                if let Ok(WireTransaction::Tower(tx)) = wire(&self.config, &raw) {
+                    let mut candidate = tower_state.clone();
+                    let result =
+                        tower_transaction(&self.config, &tx, height, &mut candidate, None)?;
+                    if result.code != 0 {
+                        continue;
+                    }
+                    tower_state = candidate;
+                } else if let Some(book) = &proposal_recovery {
                     let keep = (|| -> Result<bool> {
                         let WireTransaction::Recovery { envelope_base64 } =
                             wire(&self.config, &raw)?
@@ -6054,6 +6150,17 @@ impl ConsensusApplication {
             if size.checked_add(raw.len()).is_none_or(|v| v > limit) {
                 continue;
             }
+            // A tower transaction that could go over the block's signature
+            // budget is left out: going over refuses the whole block.
+            let tower = match wire(&self.config, &raw) {
+                Ok(WireTransaction::Tower(tx)) => {
+                    if shared.signature_room() < tx.signature_checks() {
+                        continue;
+                    }
+                    true
+                }
+                _ => false,
+            };
             // Checkpoint only what this candidate can change, instead of
             // cloning the whole recovery book and ordinary state.
             let keys = candidate_keys(&self.config, &raw, &state);
@@ -6073,7 +6180,10 @@ impl ConsensusApplication {
                 &mut staged,
                 &mut shared,
             )?;
-            let selected = if result.code == 0 || result.code == 3 {
+            let selected = if tower {
+                // No fee and no reservation.
+                result.code == 0
+            } else if result.code == 0 || result.code == 3 {
                 // Every retained reservation was added through `liquidity`, so
                 // only this request's owners can be missing from it.
                 match request.as_ref() {
@@ -6391,6 +6501,15 @@ impl ConsensusApplication {
                 Ok(WireTransaction::OrdinaryV3 { .. }) => anyhow::bail!("Governance profile missing"),
                 Ok(WireTransaction::EpochObservation { .. }) => {
                     results.push(TxResult::observation());
+                }
+                Ok(WireTransaction::Tower(tx)) => {
+                    results.push(tower_transaction(
+                        &self.config,
+                        &tx,
+                        input.height,
+                        &mut staged,
+                        None,
+                    )?);
                 }
                 Ok(WireTransaction::Recovery { envelope_base64 }) => {
                     let block = recovery.as_mut().context("Recovery block missing")?;
@@ -8336,6 +8455,13 @@ fn verify_history(history: &HistoryRead<'_>, from: Option<u64>) -> Result<Emerge
                                 && matches!(
                                     wire(&config, &record.input.txs[index]),
                                     Ok(WireTransaction::KitReplacement { .. })
+                                ))
+                            // Tower transactions keep no receipt: the tower
+                            // state records their effect (Towers plan 1).
+                            || (result == &tower_result()
+                                && matches!(
+                                    wire(&config, &record.input.txs[index]),
+                                    Ok(WireTransaction::Tower(_))
                                 )),
                         "Successful result lacks settlement"
                     );
@@ -8561,3 +8687,7 @@ mod recovery_tests;
 #[cfg(test)]
 #[path = "ordinary_consensus_tests.rs"]
 mod ordinary_tests;
+
+#[cfg(test)]
+#[path = "tower_execution_tests.rs"]
+mod tower_execution_tests;
