@@ -6,6 +6,7 @@ use crate::tower_state::{
     certificate_key, checkpoint_key, key_for_epoch, record_checkpoint, rotation_key, stage,
     CommitteeKeyRecord, TowerConfig, TowerStatus, TowerView, KEY_KEY, PREFIX, STATUS_KEY,
 };
+use dytallix_protocol_types::tower::{CheckpointCertificate, CommitteeRotation};
 
 const KEY_BYTES: usize = 1952;
 
@@ -363,6 +364,9 @@ fn no_tower_section_writes_no_tower_state_and_refuses_a_stray_key() {
     app.storage.db.put(STATUS_KEY, b"{}").unwrap();
     // The state tree check meets it first; either refusal stops the chain.
     assert!(app.info().is_err());
+    // The complete history check alone, with no tower section configured.
+    let error = history_error(&app).unwrap();
+    assert!(error.contains("unconfigured tower state"), "{error}");
 }
 
 fn tower_inputs(epoch_length: u64) -> Inputs {
@@ -460,4 +464,183 @@ fn checkpoint_survives_snapshot_restore() {
         commit_next(&mut target, height);
         assert_eq!(target.info().unwrap(), source.info().unwrap());
     }
+}
+
+/// The complete history check on its own: it does not read the state tree,
+/// so a tampered entry meets this check and not the commitment check.
+fn history_error(app: &ConsensusApplication) -> Option<String> {
+    verify_recovery_with(&HistoryRead::new(&app.storage))
+        .err()
+        .map(|e| format!("{e:#}"))
+}
+
+/// Only the tower's part of the complete check, for entries the state
+/// commitment would refuse first.
+fn tower_check(app: &ConsensusApplication) -> Option<String> {
+    let head = block_lifecycle::height(&app.storage, "meta:height").unwrap();
+    verify_tower_state(&HistoryRead::new(&app.storage), &app.config, head)
+        .err()
+        .map(|e| format!("{e:#}"))
+}
+
+fn tower_app(dir: &std::path::Path, height: u64) -> ConsensusApplication {
+    committed_chain(&tower_inputs(10), &dir.join("db"), height)
+}
+
+fn put(app: &ConsensusApplication, key: &str, value: &[u8]) {
+    app.storage.db.put(key, value).unwrap();
+}
+
+fn certificate() -> Vec<u8> {
+    CheckpointCertificate {
+        version: 1,
+        epoch: 1,
+        height: 10,
+        block_hash: [1; 32],
+        digest: [2; 32],
+        key_id: [3; 32],
+        signature: vec![4; 3309],
+    }
+    .encode()
+}
+
+fn rotation() -> Vec<u8> {
+    CommitteeRotation {
+        version: 1,
+        effective_epoch: 3,
+        new_key: vec![5; KEY_BYTES],
+        signer_key_id: [6; 32],
+        signature: vec![7; 3309],
+    }
+    .encode()
+}
+
+#[test]
+fn history_check_accepts_what_the_tower_writes() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = tower_app(dir.path(), 12);
+    assert_eq!(history_error(&app), None);
+    assert_eq!(tower_check(&app), None);
+    // Certificates and rotations have no writer yet; their keys and values
+    // are accepted in the one shape the key functions give them.
+    put(&app, &certificate_key(1), &certificate());
+    put(&app, &rotation_key(&[9; 32]), &rotation());
+    assert_eq!(tower_check(&app), None);
+}
+
+#[test]
+fn history_check_refuses_a_checkpoint_at_a_non_multiple_height() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = tower_app(dir.path(), 12);
+    put(&app, &checkpoint_key(11), &block_hash(11));
+    let error = history_error(&app).unwrap();
+    assert!(error.contains("multiple of the epoch length"), "{error}");
+}
+
+#[test]
+fn history_check_refuses_a_checkpoint_that_differs_from_its_block() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = tower_app(dir.path(), 12);
+    put(&app, &checkpoint_key(10), &[0; 32]);
+    let error = history_error(&app).unwrap();
+    assert!(error.contains("differs from its block"), "{error}");
+}
+
+#[test]
+fn history_check_refuses_a_checkpoint_above_the_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = tower_app(dir.path(), 12);
+    put(&app, &checkpoint_key(20), &[0; 32]);
+    let error = history_error(&app).unwrap();
+    assert!(error.contains("above the committed head"), "{error}");
+    // A checkpoint at height zero has no block either.
+    let dir = tempfile::tempdir().unwrap();
+    let app = tower_app(dir.path(), 12);
+    put(&app, &checkpoint_key(0), &[0; 32]);
+    assert!(history_error(&app)
+        .unwrap()
+        .contains("multiple of the epoch length"));
+}
+
+#[test]
+fn history_check_refuses_an_undecodable_record() {
+    for (key, value) in [
+        (STATUS_KEY, b"{}".to_vec()),
+        (
+            STATUS_KEY,
+            br#"{"schema":2,"certified_height":0,"last_certified_epoch":null,"frozen":false}"#
+                .to_vec(),
+        ),
+        (KEY_KEY, b"junk".to_vec()),
+        (checkpoint_key(10).leak() as &str, vec![1; 31]),
+        (certificate_key(1).leak() as &str, vec![0; 3421]),
+        (rotation_key(&[9; 32]).leak() as &str, vec![0; 5302]),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let app = tower_app(dir.path(), 12);
+        put(&app, key, &value);
+        let error = history_error(&app).unwrap_or_default();
+        assert!(
+            error.contains("Tower") || error.contains("tower"),
+            "{key}: {error}"
+        );
+    }
+}
+
+#[test]
+fn history_check_refuses_an_unknown_key_shape() {
+    for key in [
+        "consensus:tower:v1:junk".to_string(),
+        "consensus:tower:v2:status".to_string(),
+        "consensus:tower:v1:status:extra".to_string(),
+        "consensus:tower:v1:checkpoint:10".to_string(),
+        format!("{}x", checkpoint_key(10)),
+        "consensus:tower:v1:certificate:1".to_string(),
+        format!("consensus:tower:v1:rotation:{}", "AB".repeat(32)),
+        format!("consensus:tower:v1:rotation:{}", "ab".repeat(31)),
+        "consensus:tower:".to_string(),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let app = tower_app(dir.path(), 12);
+        let value = if key.contains("rotation") {
+            rotation()
+        } else {
+            certificate()
+        };
+        put(&app, &key, &value);
+        let error = history_error(&app).unwrap_or_default();
+        assert!(
+            error.contains("Tower") || error.contains("tower"),
+            "{key}: {error}"
+        );
+    }
+}
+
+/// Window mode prunes block records: a checkpoint is compared with its block
+/// where the record is held, and a pruned one keeps the height checks only.
+#[test]
+fn history_check_compares_checkpoints_with_the_blocks_still_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = tower_app(dir.path(), 40);
+    assert_eq!(retained_from(&app.storage).unwrap(), 37);
+    assert!(app.storage.db.get(record_key(10)).unwrap().is_none());
+    assert!(app.storage.db.get(record_key(40)).unwrap().is_some());
+    assert_eq!(history_error(&app), None);
+    assert_eq!(tower_check(&app), None);
+    // Heights 10, 20 and 30 are pruned: their hashes cannot be compared.
+    put(&app, &checkpoint_key(10), &[0; 32]);
+    assert_eq!(tower_check(&app), None);
+    // The height rules still bind a pruned height, and a held block binds.
+    put(&app, &checkpoint_key(11), &[0; 32]);
+    assert!(tower_check(&app)
+        .unwrap()
+        .contains("multiple of the epoch length"));
+    app.storage.db.delete(checkpoint_key(11)).unwrap();
+    put(&app, &checkpoint_key(40), &[0; 32]);
+    assert!(tower_check(&app)
+        .unwrap()
+        .contains("differs from its block"));
+    assert!(history_error(&app)
+        .unwrap()
+        .contains("differs from its block"));
 }

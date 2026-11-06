@@ -225,6 +225,87 @@ pub fn key_for_epoch(rec: &CommitteeKeyRecord, epoch: u64) -> &[u8] {
     }
 }
 
+/// A stored certificate: its fixed encoding, nothing else.
+pub fn decode_certificate(raw: &[u8]) -> Result<CheckpointCertificate> {
+    let certificate = CheckpointCertificate::decode(raw)
+        .map_err(|e| anyhow::anyhow!("Tower certificate: {e}"))?;
+    ensure!(
+        certificate.encode() == raw,
+        "Tower certificate is not canonical"
+    );
+    Ok(certificate)
+}
+/// A stored rotation: its fixed encoding, nothing else.
+pub fn decode_rotation(raw: &[u8]) -> Result<CommitteeRotation> {
+    let rotation =
+        CommitteeRotation::decode(raw).map_err(|e| anyhow::anyhow!("Tower rotation: {e}"))?;
+    ensure!(rotation.encode() == raw, "Tower rotation is not canonical");
+    Ok(rotation)
+}
+
+/// What a stored `consensus:tower:` entry is, once its shape and value check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Entry {
+    Status,
+    Key,
+    Checkpoint { height: u64, hash: [u8; 32] },
+    Certificate,
+    Rotation,
+}
+
+/// The number in a key suffix, in the one form the key functions write:
+/// 20 decimal digits.
+fn padded_number(suffix: &str) -> Option<u64> {
+    (suffix.len() == 20 && suffix.bytes().all(|c| c.is_ascii_digit()))
+        .then(|| suffix.parse().ok())
+        .flatten()
+}
+
+/// Check one stored entry of the namespace on its own: the key must be one
+/// of the five shapes this module writes, and the value must decode as that
+/// shape's record. A checkpoint's height must be a positive multiple of the
+/// epoch length; the caller checks it against the head and the block's hash.
+/// Anything else is refused.
+pub fn check_entry(config: &TowerConfig, key: &[u8], value: &[u8]) -> Result<Entry> {
+    let key = std::str::from_utf8(key).context("Tower key is not text")?;
+    let suffix = key.strip_prefix(PREFIX).context("Not a tower key")?;
+    if key == STATUS_KEY {
+        TowerStatus::decode(value).context("Tower status record")?;
+        return Ok(Entry::Status);
+    }
+    if key == KEY_KEY {
+        CommitteeKeyRecord::decode(value).context("Tower key record")?;
+        return Ok(Entry::Key);
+    }
+    if let Some(number) = suffix.strip_prefix("v1:checkpoint:") {
+        let height = padded_number(number).context("Tower checkpoint key is malformed")?;
+        ensure!(
+            height > 0 && height % config.epoch_length == 0,
+            "Tower checkpoint is not at a multiple of the epoch length"
+        );
+        let hash = <[u8; 32]>::try_from(value)
+            .map_err(|_| anyhow::anyhow!("Tower checkpoint is not 32 bytes"))?;
+        return Ok(Entry::Checkpoint { height, hash });
+    }
+    if let Some(number) = suffix.strip_prefix("v1:certificate:") {
+        padded_number(number).context("Tower certificate key is malformed")?;
+        decode_certificate(value).context("Tower certificate record")?;
+        return Ok(Entry::Certificate);
+    }
+    if let Some(id) = suffix.strip_prefix("v1:rotation:") {
+        ensure!(
+            id.len() == 64
+                && id
+                    .bytes()
+                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
+            "Tower rotation key is malformed"
+        );
+        decode_rotation(value).context("Tower rotation record")?;
+        return Ok(Entry::Rotation);
+    }
+    anyhow::bail!("Unknown tower record")
+}
+
 /// A read-only view of the tower's state: what the block being prepared has
 /// staged so far, then what is stored. It owns a copy of the staged entries,
 /// so it can be held while the settlement it came from is written.
@@ -275,25 +356,12 @@ impl<'a> TowerView<'a> {
     }
     pub fn certificate(&self, epoch: u64) -> Result<Option<CheckpointCertificate>> {
         self.get(&certificate_key(epoch))?
-            .map(|raw| {
-                let certificate = CheckpointCertificate::decode(&raw)
-                    .map_err(|e| anyhow::anyhow!("Tower certificate: {e}"))?;
-                ensure!(
-                    certificate.encode() == raw,
-                    "Tower certificate is not canonical"
-                );
-                Ok(certificate)
-            })
+            .map(|raw| decode_certificate(&raw))
             .transpose()
     }
     pub fn rotation(&self, key_id: &[u8; 32]) -> Result<Option<CommitteeRotation>> {
         self.get(&rotation_key(key_id))?
-            .map(|raw| {
-                let rotation = CommitteeRotation::decode(&raw)
-                    .map_err(|e| anyhow::anyhow!("Tower rotation: {e}"))?;
-                ensure!(rotation.encode() == raw, "Tower rotation is not canonical");
-                Ok(rotation)
-            })
+            .map(|raw| decode_rotation(&raw))
             .transpose()
     }
 }

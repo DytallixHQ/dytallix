@@ -7729,6 +7729,50 @@ fn check_record(config: &ConsensusConfig, h: u64, record: &BlockRecord) -> Resul
     );
     Ok(())
 }
+/// The tower's entries, in the complete check. The tower has no replay of
+/// its own, so each entry is checked for its shape and value
+/// (`tower_state::check_entry`), and a checkpoint for its height and its
+/// block: no higher than the head, and equal to the recorded block's hash.
+/// Block records are local and the window prunes them, so the hash is
+/// compared wherever the record is still held; a pruned checkpoint keeps the
+/// height checks and is bound by the state commitment alone. With no tower
+/// section there must be no tower entry.
+fn verify_tower_state(
+    history: &HistoryRead<'_>,
+    config: &ConsensusConfig,
+    head: u64,
+) -> Result<()> {
+    let storage = history.storage;
+    let prefix = crate::tower_state::PREFIX.as_bytes();
+    for item in storage
+        .db
+        .iterator(IteratorMode::From(prefix, Direction::Forward))
+    {
+        let (key, value) = item?;
+        if !key.starts_with(prefix) {
+            break;
+        }
+        let tower = config
+            .tower
+            .as_ref()
+            .context("Unknown or unconfigured tower state")?;
+        if let crate::tower_state::Entry::Checkpoint { height, hash } =
+            crate::tower_state::check_entry(tower, &key, &value)?
+        {
+            ensure!(
+                height <= head,
+                "Tower checkpoint is above the committed head"
+            );
+            if storage.db.get(record_key(height))?.is_some() {
+                ensure!(
+                    hex::decode(&history.block(height)?.input.hash)? == hash,
+                    "Tower checkpoint differs from its block's hash"
+                );
+            }
+        }
+    }
+    Ok(())
+}
 /// With `from`, block checks cover only heights `from..=head`, and the
 /// whole-history checks are skipped: the unknown-key and orphan scans,
 /// cross-history duplicate sets, exact penalty evidence equality and control
@@ -7804,6 +7848,9 @@ fn verify_history(history: &HistoryRead<'_>, from: Option<u64>) -> Result<Emerge
     let state = timing(storage)?;
     let current = read_head(storage)?;
     let height = block_lifecycle::height(storage, "meta:height")?;
+    if from.is_none() {
+        verify_tower_state(history, &config, height)?;
+    }
     if let Some(governance_config) = &config.governance {
         let header = match from {
             None => governance_store::validate_complete(storage, &governance_config.store_rules())?,
@@ -8456,12 +8503,6 @@ fn verify_history(history: &HistoryRead<'_>, from: Option<u64>) -> Result<Emerge
             && !key.starts_with(crate::tower_state::PREFIX.as_bytes())
         {
             ensure!(known.contains(key.as_ref()), "Unknown consensus record");
-        }
-        if key.starts_with(crate::tower_state::PREFIX.as_bytes()) {
-            ensure!(
-                config.tower.is_some(),
-                "Unknown or unconfigured tower state"
-            );
         }
         if key.starts_with(b"penalty:") {
             ensure!(
