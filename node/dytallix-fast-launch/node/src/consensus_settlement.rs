@@ -6085,14 +6085,19 @@ impl ConsensusApplication {
             Ok((raw, obs))
         })
         .transpose()?;
+        let mut towers = Vec::new();
         for raw in txs.into_iter().take(self.config.max_txs.saturating_mul(4)) {
-            if !matches!(
-                wire(&self.config, &raw),
-                Ok(WireTransaction::EpochObservation { .. })
-            ) {
-                candidates.push(raw);
+            match wire(&self.config, &raw) {
+                Ok(WireTransaction::EpochObservation { .. }) => {}
+                Ok(WireTransaction::Tower(_)) => towers.push(raw),
+                _ => candidates.push(raw),
             }
         }
+        // Tower transactions go after the others, in their offered order, so
+        // they take only the signature budget left over; one taken earlier
+        // could leave an ordinary candidate over the budget, which fails the
+        // whole proposal. The block runs them in the order selected.
+        candidates.extend(towers);
         if boundary && observation.is_none() {
             return Ok(vec![]);
         }

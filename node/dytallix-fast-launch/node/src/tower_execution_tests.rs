@@ -835,6 +835,11 @@ fn counts_signature_checks() {
     assert!(!app.process_proposal(input(12, full.clone())).unwrap());
     assert!(app.prepare(input(12, full.clone())).is_err());
     assert_eq!(proposed(&app, full), ordinary);
+    // Offered first, the certificate still waits for the ordinary
+    // transactions: the builder must not spend the budget they need.
+    let mut first = vec![certificate.clone()];
+    first.extend(ordinary.iter().cloned());
+    assert_eq!(proposed(&app, first), ordinary);
     // A conflict counts two.
     let one = vec![ordinary[0].clone(), conflict(f.conflict(1))];
     assert!(!app.process_proposal(input(12, one.clone())).unwrap());
