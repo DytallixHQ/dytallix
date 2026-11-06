@@ -773,3 +773,6 @@ fn a_stopped_node_check_names_the_failure_class() {
     let absent = check_stopped(&dir.path().join("absent"), &inputs.config, &inputs.genesis);
     assert_eq!(class_of(&absent.unwrap_err()), Some(FailureClass::Storage));
 }
+
+#[path = "tower_state_tests.rs"]
+mod tower_state_tests;

@@ -60,6 +60,9 @@ pub(crate) struct Settlement {
     pub(crate) governance: Option<GovernanceStore>,
     /// Evidence recorded with no stake or set effect (P01, 27 September 2026).
     pub(crate) evidence_records: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// The tower's entries (`consensus:tower:`), staged apart from the
+    /// lifecycle writes; empty on a chain without a tower section.
+    pub(crate) tower: BTreeMap<Vec<u8>, Vec<u8>>,
 }
 impl Settlement {
     pub(crate) fn new(storage: Arc<Storage>) -> Self {
@@ -76,6 +79,7 @@ impl Settlement {
             penalties: None,
             governance: None,
             evidence_records: BTreeMap::new(),
+            tower: BTreeMap::new(),
         }
     }
     /// Attach one parent-snapshot interval before executing its transactions.
@@ -392,6 +396,12 @@ impl Settlement {
             anyhow::ensure!(
                 writes.insert(key.clone(), value.clone()).is_none(),
                 "Evidence record already staged"
+            );
+        }
+        for (key, value) in &self.tower {
+            anyhow::ensure!(
+                writes.insert(key.clone(), value.clone()).is_none(),
+                "Tower record already staged"
             );
         }
         if let Some(validators) = &self.validators {

@@ -142,6 +142,19 @@ pub struct ConsensusConfig {
         deserialize_with = "explicit_handover"
     )]
     pub release_handover: Option<handover::Policy>,
+    /// The checkpoint tower (Towers plan 1). Absent: no tower state, no
+    /// tower transactions, and every byte and hash as without the feature.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "explicit_tower"
+    )]
+    pub tower: Option<crate::tower_state::TowerConfig>,
+}
+fn explicit_tower<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<crate::tower_state::TowerConfig>, D::Error> {
+    crate::tower_state::TowerConfig::deserialize(deserializer).map(Some)
 }
 fn explicit_handover<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
@@ -484,6 +497,9 @@ impl ConsensusConfig {
             "Validator power exceeds engine bound"
         );
         self.validate_couplings()?;
+        if let Some(tower) = &self.tower {
+            tower.validate()?;
+        }
         ensure!(
             serde_json::to_vec(self)?.len() <= MAX_CONFIG_BYTES,
             "Consensus configuration exceeds storage bound"
@@ -1701,7 +1717,7 @@ fn record_key(height: u64) -> String {
     format!("{BLOCK_PREFIX}{height:016x}")
 }
 /// Key prefixes whose entries form the consensus state commitment.
-const STATE_PREFIXES: [&[u8]; 19] = [
+const STATE_PREFIXES: [&[u8]; 20] = [
     b"acct:",
     b"evidence:",
     b"dms:config:",
@@ -1721,6 +1737,7 @@ const STATE_PREFIXES: [&[u8]; 19] = [
     b"consensus:upgrade:",
     b"consensus:release-handover:",
     b"consensus:root-authority:",
+    b"consensus:tower:",
 ];
 /// Individual keys in the consensus state commitment, outside STATE_PREFIXES.
 fn state_keys(governance_enabled: bool) -> Vec<&'static [u8]> {
@@ -6261,6 +6278,15 @@ impl ConsensusApplication {
         if self.config.penalty.is_some() {
             staged.finalize_validator_evidence()?;
         }
+        // A chain with a tower section records this block before any
+        // transaction runs, so the transactions read initialised state. The
+        // hash is the engine's, already checked as 32 bytes of lower-case hex.
+        if let Some(tower) = &self.config.tower {
+            let hash: [u8; 32] = hex::decode(&input.hash)?
+                .try_into()
+                .map_err(|_| anyhow::anyhow!("Block hash is not 32 bytes"))?;
+            crate::tower_state::record_checkpoint(&mut staged, tower, input.height, hash)?;
+        }
         let committed_recovery = recovery_book(&self.storage, &self.config)?;
         let mut ordinary = load_ordinary(&self.storage, &self.config, committed_recovery.as_ref(), false)?;
         if let Some(state) = ordinary.as_mut() {
@@ -8427,8 +8453,15 @@ fn verify_history(history: &HistoryRead<'_>, from: Option<u64>) -> Result<Emerge
             && !key.starts_with(b"consensus:upgrade:")
             && !key.starts_with(b"consensus:release-handover:")
             && !key.starts_with(ROOT_AUTHORITY_PREFIX)
+            && !key.starts_with(crate::tower_state::PREFIX.as_bytes())
         {
             ensure!(known.contains(key.as_ref()), "Unknown consensus record");
+        }
+        if key.starts_with(crate::tower_state::PREFIX.as_bytes()) {
+            ensure!(
+                config.tower.is_some(),
+                "Unknown or unconfigured tower state"
+            );
         }
         if key.starts_with(b"penalty:") {
             ensure!(

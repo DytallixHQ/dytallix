@@ -1037,6 +1037,7 @@ pub fn build(inputs: &Inputs, inputs_bytes: &[u8]) -> Result<Built> {
         emergency,
         upgrade,
         release_handover,
+        tower: None,
     };
     config.validate()?;
     let application_config = serde_json::to_vec(&config)?;
