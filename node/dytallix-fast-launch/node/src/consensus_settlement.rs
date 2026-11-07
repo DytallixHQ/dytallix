@@ -566,6 +566,22 @@ impl ConsensusConfig {
                 "Recovery fee cap is below the largest signable fee"
             );
         }
+        // Class 3 re-anchors the tower's key: it needs a tower section (as
+        // before the feature, a chain without one cannot enable it) and room
+        // for its encoding, whose key alone is 1,952 bytes (Ruling R31).
+        if let Some(limit) = self.governance.as_ref().and_then(|governance| {
+            governance.class(crate::runtime::governance_candidate::CLASS_COMMITTEE)
+        }) {
+            ensure!(
+                self.tower.is_some(),
+                "Governance class 3 needs a tower section"
+            );
+            let needed = 4 + 8 + dytallix_protocol_types::tower::PUBLIC_KEY_BYTES + 8;
+            ensure!(
+                limit.max_data_bytes as usize >= needed,
+                "Governance class 3 data bound cannot hold a committee key"
+            );
+        }
         // Genesis values sit inside the bounds governance keeps them in.
         if let Some(governance) = &self.governance {
             let bounds = &governance.parameter_bounds;
@@ -2502,11 +2518,14 @@ fn wire(config: &ConsensusConfig, raw: &[u8]) -> Result<WireTransaction> {
                     envelope_base64: value.envelope_base64,
                 })
             }
-            // Recognised with or without a tower section, so a chain without
-            // one refuses them as TOWER_INACTIVE.
+            // Recognised only on a chain with a tower section. Without one
+            // they are unsupported transports, as before the feature, so
+            // results, gas and application hashes are unchanged (Ruling R31).
             kind @ (crate::tower_execution::CERTIFICATE_KIND
             | crate::tower_execution::ROTATION_KIND
-            | crate::tower_execution::CONFLICT_KIND) => {
+            | crate::tower_execution::CONFLICT_KIND)
+                if config.tower.is_some() =>
+            {
                 let bytes = recovery_bytes(&value.envelope_base64)?;
                 Ok(WireTransaction::Tower(
                     crate::tower_execution::decode_tower(kind, &bytes)?,

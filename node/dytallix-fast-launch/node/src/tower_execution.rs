@@ -15,12 +15,14 @@
 //! `TOWER_FROZEN`, `TOWER_SIGNATURE`. Rotation: `TOWER_INACTIVE`,
 //! `TOWER_VERSION`, `TOWER_KEY`, `TOWER_ROTATION_KEY_REUSED`,
 //! `TOWER_ROTATION_EPOCH`, `TOWER_FROZEN`, `TOWER_SIGNATURE`. Conflict:
-//! `TOWER_INACTIVE`, `TOWER_NOT_A_CONFLICT`.
+//! `TOWER_INACTIVE`, `TOWER_NOT_A_CONFLICT`, `TOWER_FROZEN`.
 //!
 //! Every committee key has a span, the epochs it certifies (Ruling R12). A
 //! rotation opens the new key's span; the certificate that promotes it closes
 //! the outgoing key's. A conflict is provable only for an epoch inside its
-//! signer's span.
+//! signer's span, at or after the key record's floor epoch, and only while
+//! the tower is not frozen (Ruling R27): once governance re-anchors, no key it
+//! superseded can freeze the tower again.
 //!
 //! Each ML-DSA verification counts one signature check against the shared
 //! block meter when the chain has one, immediately before it runs. Going over
@@ -308,6 +310,16 @@ fn admit_conflict(
     {
         refuse!(TOWER_NOT_A_CONFLICT);
     }
+    // Ruling R27: already frozen, the evidence changes nothing; below the
+    // floor, it is about a key a re-anchor has already replaced. Neither
+    // costs a signature check.
+    if status_or_initial(view)?.frozen {
+        refuse!(TOWER_FROZEN);
+    }
+    let keys = keys_or_initial(view, config)?;
+    if first.epoch < keys.floor_epoch {
+        refuse!(TOWER_NOT_A_CONFLICT);
+    }
     // Ruling R12: the signer's span decides. The epoch must be one the key
     // certified or could certify.
     if !view
@@ -316,9 +328,9 @@ fn admit_conflict(
     {
         refuse!(TOWER_NOT_A_CONFLICT);
     }
-    // The key's bytes: the current or pending key, a rotation's new key, or
-    // the configured initial key once it has been rotated away.
-    let keys = keys_or_initial(view, config)?;
+    // The key's bytes: the current or pending key, a rotation's new key, a
+    // re-anchored key (Ruling R29), or the configured initial key once it has
+    // been rotated away.
     let initial = config.initial_key()?;
     let key = if key_id(&keys.current) == first.key_id {
         Some(keys.current)
@@ -326,6 +338,8 @@ fn admit_conflict(
         Some(pending)
     } else if let Some(rotation) = view.rotation(&first.key_id)? {
         Some(rotation.new_key)
+    } else if let Some(anchored) = view.anchor(&first.key_id)? {
+        Some(anchored)
     } else {
         (key_id(&initial) == first.key_id).then_some(initial)
     };
@@ -352,7 +366,11 @@ pub(crate) fn apply(
     // Before block 1, stage the initial key's span with the initial records,
     // as `record_checkpoint` will.
     if view.key_record()?.is_none() {
-        open_span(staged, &key_id(&config.initial_key()?), 0)?;
+        open_span(
+            staged,
+            &key_id(&config.initial_key()?),
+            config.initial_effective_epoch,
+        )?;
     }
     let mut keys = keys_or_initial(view, config)?;
     match tx {

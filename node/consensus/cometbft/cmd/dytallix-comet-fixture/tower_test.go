@@ -71,6 +71,7 @@ func TestFixtureTowerAndEvidenceOptions(t *testing.T) {
 	seed, _ := hex.DecodeString(seedHex)
 	key, _ := towertest.KeyFromSeed(seed)
 	if config.Tower == nil || config.Tower.EpochLength != 10 || config.Tower.MaxKeyAgeEpochs != 1000 ||
+		config.Tower.InitialEffectiveEpoch != 0 || !towerHasField(t, raw, "initial_effective_epoch") ||
 		config.Tower.InitialCommitteeKeyHex != hex.EncodeToString(key.Public()) {
 		t.Fatalf("tower section %+v", config.Tower)
 	}
@@ -115,4 +116,18 @@ func TestFixtureOptionsRefuseBadInputs(t *testing.T) {
 	if err := (&evidenceLimits{40, 0, 5, 5}).apply(&lifecycleConfig{}); err == nil {
 		t.Fatal("zero evidence age accepted")
 	}
+}
+
+// towerHasField reports whether the written tower section carries field: the
+// application requires every field explicitly.
+func towerHasField(t *testing.T, raw []byte, field string) bool {
+	t.Helper()
+	var config struct {
+		Tower map[string]json.RawMessage `json:"tower"`
+	}
+	if err := json.Unmarshal(raw, &config); err != nil {
+		t.Fatal(err)
+	}
+	_, ok := config.Tower[field]
+	return ok
 }

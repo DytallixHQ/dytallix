@@ -3,7 +3,8 @@
 //! `state_model_tests` for its chain fixtures.
 use super::*;
 use crate::tower_state::{
-    certificate_key, checkpoint_key, key_for_epoch, record_checkpoint, rotation_key, stage,
+    certificate_key, check_entry, checkpoint_key, key_for_epoch, record_checkpoint, rotation_key,
+    stage, Entry,
     CommitteeKeyRecord, TowerConfig, TowerStatus, TowerView, KEY_KEY, PREFIX, STATUS_KEY,
 };
 use dytallix_protocol_types::tower::{CheckpointCertificate, CommitteeRotation};
@@ -14,6 +15,7 @@ fn config(epoch_length: u64) -> TowerConfig {
     TowerConfig {
         epoch_length,
         initial_committee_key_hex: hex::encode(vec![7u8; KEY_BYTES]),
+        initial_effective_epoch: 0,
         max_key_age_epochs: 4,
     }
 }
@@ -644,4 +646,66 @@ fn history_check_compares_checkpoints_with_the_blocks_still_held() {
     assert!(history_error(&app)
         .unwrap()
         .contains("differs from its block"));
+}
+
+/// Ruling R29: an anchor record is the key its id names, 1,952 bytes.
+#[test]
+fn check_entry_accepts_only_the_key_an_anchor_id_names() {
+    let tower = config(10);
+    let key = vec![5u8; KEY_BYTES];
+    let id = dytallix_protocol_types::tower::key_id(&key);
+    let entry = crate::tower_state::anchor_key(&id);
+    assert_eq!(
+        check_entry(&tower, entry.as_bytes(), &key).unwrap(),
+        Entry::Anchor
+    );
+    let other = vec![6u8; KEY_BYTES];
+    assert!(check_entry(&tower, entry.as_bytes(), &other).is_err());
+    assert!(check_entry(&tower, entry.as_bytes(), &key[1..]).is_err());
+    let upper = entry.to_uppercase().replace("CONSENSUS:TOWER:V1:ANCHOR:", "consensus:tower:v1:anchor:");
+    assert!(check_entry(&tower, upper.as_bytes(), &key).is_err());
+}
+
+/// Ruling R27: the floor never passes the current key's first epoch, and the
+/// initial record starts both at the configured epoch (Ruling R30).
+#[test]
+fn key_record_floor_is_bounded_by_the_current_key() {
+    let mut tower = config(10);
+    tower.initial_effective_epoch = 7;
+    let mut record = CommitteeKeyRecord::initial(&tower).unwrap();
+    assert_eq!((record.current_effective_epoch, record.floor_epoch), (7, 7));
+    record.floor_epoch = 8;
+    assert!(record.encode().is_err());
+    record.floor_epoch = 0;
+    let raw = record.encode().unwrap();
+    assert_eq!(CommitteeKeyRecord::decode(&raw).unwrap(), record);
+}
+
+/// The record in protocol-types' state-proof vector, which Go's light client
+/// decodes, is one the chain itself decodes and writes byte for byte (Ruling
+/// R35).
+#[test]
+fn state_proof_vector_record_is_the_chains_encoding() {
+    use base64::Engine as _;
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../crates/protocol-types/testdata/state_proof_vector.json");
+    let file: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let view: serde_json::Value = serde_json::from_slice(
+        &hex::decode(file["view_json_hex"].as_str().unwrap()).unwrap(),
+    )
+    .unwrap();
+    let value = base64::engine::general_purpose::STANDARD
+        .decode(view["value"].as_str().unwrap())
+        .unwrap();
+    let record = CommitteeKeyRecord::decode(&value).unwrap();
+    assert_eq!(
+        (
+            record.current_effective_epoch,
+            record.floor_epoch,
+            record.pending.as_ref().map(|(_, epoch)| *epoch)
+        ),
+        (5, 4, Some(9))
+    );
+    assert_eq!(record.encode().unwrap(), value);
 }

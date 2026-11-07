@@ -13,7 +13,10 @@ import (
 type towerConfig struct {
 	EpochLength            uint64 `json:"epoch_length"`
 	InitialCommitteeKeyHex string `json:"initial_committee_key_hex"`
-	MaxKeyAgeEpochs        uint64 `json:"max_key_age_epochs"`
+	// InitialEffectiveEpoch is 0: the fixture chain has its tower from
+	// genesis.
+	InitialEffectiveEpoch uint64 `json:"initial_effective_epoch"`
+	MaxKeyAgeEpochs       uint64 `json:"max_key_age_epochs"`
 }
 
 // evidenceLimits replaces the lifecycle fixture's evidence ages and margins.

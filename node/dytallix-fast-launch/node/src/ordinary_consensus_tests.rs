@@ -4303,6 +4303,7 @@ mod governance {
         f.config.tower = initial.map(|committee| TowerConfig {
             epoch_length: EPOCH,
             initial_committee_key_hex: hex::encode(&committee.public),
+            initial_effective_epoch: 0,
             max_key_age_epochs: 50,
         });
         let candidate = f.config.governance.as_mut().unwrap();
@@ -4382,13 +4383,22 @@ mod governance {
             (status.frozen, status.certified_height, status.last_certified_epoch),
             (false, 0, None)
         );
+        // Ruling R28: the initial key certified nothing, so its span closes
+        // empty at the floor, epoch 0.
         assert_eq!(
             tower_span(&app, &initial),
-            Some(KeySpan { schema: 1, effective_epoch: 0, until_epoch: Some(3) })
+            Some(KeySpan { schema: 1, effective_epoch: 0, until_epoch: Some(0) })
         );
         assert_eq!(tower_span(&app, &next), Some(KeySpan::open(3)));
         // The proposal finished as executed, with its deposit refunded.
         assert_eq!(header(&app).held_udgt, 0);
+        // The final review's repro: the same conflict, resubmitted after the
+        // re-anchor, no longer freezes the tower (Ruling R27).
+        let replay = transport("certificate_conflict", conflict.encode());
+        assert_eq!(app.check_tx_result(&replay).unwrap().log, "TOWER_NOT_A_CONFLICT");
+        let result = commit(&mut app, 9, vec![replay]);
+        assert_eq!(result.tx_results[0].log, "TOWER_NOT_A_CONFLICT");
+        assert!(!tower_status(&app).frozen);
         // The old key no longer certifies; the new key's epoch-3
         // certificate (the block at height 6) is admitted.
         let stale = certificate_tx(&certificate(&initial, 3, hash_at(6)));
@@ -4396,7 +4406,7 @@ mod governance {
         let fresh = certificate(&next, 3, hash_at(6));
         let tx = certificate_tx(&fresh);
         assert_eq!(app.check_tx_result(&tx).unwrap().code, 0);
-        assert_eq!(codes(&commit(&mut app, 9, vec![tx])), vec![0]);
+        assert_eq!(codes(&commit(&mut app, 10, vec![tx])), vec![0]);
         let status = tower_status(&app);
         assert_eq!(
             (status.frozen, status.certified_height, status.last_certified_epoch),
@@ -4407,6 +4417,72 @@ mod governance {
             Some(fresh.encode())
         );
         // A restart runs the complete history check over the new records.
+        drop(app);
+        f.open(dir.path());
+    }
+
+    /// Ruling R27: the outgoing key certified epoch 1 and then signed a
+    /// second block for it. After the re-anchor, that evidence (and any other
+    /// below the floor, epoch 2) is refused, so the re-anchor sticks; the new
+    /// key's own double-sign still freezes the tower, once.
+    #[test]
+    fn reanchor_sticks_after_the_old_key_certified() {
+        let (initial, next) = (committee(7), committee(8));
+        let f = reanchoring(Some(&initial));
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = f.initialized(dir.path());
+        let tx = propose(&app, &f.active, 1, CLASS_COMMITTEE, set_key_data(&next, 3));
+        assert_eq!(codes(&commit(&mut app, 1, vec![tx])), vec![0]);
+        let txs = vec![deposit(&app, &f.payer, 1, 5)];
+        commit(&mut app, 2, txs);
+        let txs = vec![vote(&app, &f.active, 1, v3::VoteChoice::Yes)];
+        commit(&mut app, 3, txs);
+        let certified = certificate(&initial, 1, hash_at(2));
+        assert_eq!(codes(&commit(&mut app, 4, vec![certificate_tx(&certified)])), vec![0]);
+        let conflict = CertificateConflict {
+            first: certified.clone(),
+            second: certificate(&initial, 1, [9; 32]),
+        };
+        let raw = transport("certificate_conflict", conflict.encode());
+        assert_eq!(codes(&commit(&mut app, 5, vec![raw.clone()])), vec![0]);
+        assert!(tower_status(&app).frozen);
+        for height in 6..=8 {
+            commit(&mut app, height, vec![]);
+        }
+        assert!(!tower_status(&app).frozen);
+        assert_eq!(tower_keys(&app).floor_epoch, 2);
+        assert_eq!(
+            tower_span(&app, &initial),
+            Some(KeySpan { schema: 1, effective_epoch: 0, until_epoch: Some(2) })
+        );
+        let epoch_zero = transport(
+            "certificate_conflict",
+            CertificateConflict {
+                first: certificate(&initial, 0, [1; 32]),
+                second: certificate(&initial, 0, [9; 32]),
+            }
+            .encode(),
+        );
+        for stale in [&raw, &epoch_zero] {
+            assert_eq!(app.check_tx_result(stale).unwrap().log, "TOWER_NOT_A_CONFLICT");
+        }
+        let result = commit(&mut app, 9, vec![raw, epoch_zero]);
+        assert!(result.tx_results.iter().all(|r| r.log == "TOWER_NOT_A_CONFLICT"));
+        assert!(!tower_status(&app).frozen);
+        // The new key's certificate is admitted; its own double-sign freezes.
+        let fresh = certificate(&next, 3, hash_at(6));
+        assert_eq!(codes(&commit(&mut app, 10, vec![certificate_tx(&fresh)])), vec![0]);
+        let own = transport(
+            "certificate_conflict",
+            CertificateConflict {
+                first: fresh,
+                second: certificate(&next, 3, [9; 32]),
+            }
+            .encode(),
+        );
+        assert_eq!(codes(&commit(&mut app, 11, vec![own.clone()])), vec![0]);
+        assert!(tower_status(&app).frozen);
+        assert_eq!(app.check_tx_result(&own).unwrap().log, "TOWER_FROZEN");
         drop(app);
         f.open(dir.path());
     }
@@ -4455,41 +4531,30 @@ mod governance {
         assert_eq!(tower_status(&app).last_certified_epoch, Some(3));
     }
 
-    /// The same proposal on a chain without a tower section executes to a
-    /// failure that refunds the deposit and writes nothing.
+    /// Ruling R31: as before the feature, a chain without a tower section
+    /// cannot enable class 3, and a class-3 bound must hold a committee key's
+    /// encoding.
     #[test]
-    fn set_committee_key_fails_on_a_chain_without_a_tower() {
-        let next = committee(8);
-        let f = reanchoring(None);
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = f.initialized(dir.path());
-        let before = udgt(&app, &f.payer.address());
-        let tx = propose(&app, &f.active, 1, CLASS_COMMITTEE, set_key_data(&next, 3));
-        assert_eq!(codes(&commit(&mut app, 1, vec![tx])), vec![0]);
-        let txs = vec![deposit(&app, &f.payer, 1, 5)];
-        commit(&mut app, 2, txs);
-        let txs = vec![vote(&app, &f.active, 1, v3::VoteChoice::Yes)];
-        commit(&mut app, 3, txs);
-        for height in 4..=8 {
-            commit(&mut app, height, vec![]);
+    fn class_3_needs_a_tower_section_and_room_for_a_key() {
+        let off = reanchoring(None);
+        let error = off.config.validate().unwrap_err().to_string();
+        assert!(error.contains("needs a tower section"), "{error}");
+        let on = reanchoring(Some(&committee(7)));
+        on.config.validate().unwrap();
+        let needed = 4 + 8 + dytallix_protocol_types::tower::PUBLIC_KEY_BYTES + 8;
+        for (bound, ok) in [(needed - 1, false), (needed, true)] {
+            let mut config = on.config.clone();
+            let limit = config
+                .governance
+                .as_mut()
+                .unwrap()
+                .action_classes
+                .iter_mut()
+                .find(|limit| limit.class == CLASS_COMMITTEE)
+                .unwrap();
+            limit.max_data_bytes = bound as u32;
+            assert_eq!(config.validate().is_ok(), ok, "{bound}");
         }
-        let view: dytallix_protocol_types::ordinary_client::ProposalView =
-            serde_json::from_value(app.query_proposal(1).unwrap()).unwrap();
-        let dytallix_protocol_types::ordinary_client::ProposalPhaseView::Finished {
-            outcome,
-            failure,
-            ..
-        } = view.phase
-        else {
-            panic!("expected finished: {:?}", view.phase)
-        };
-        assert_eq!(
-            (outcome.as_str(), failure.as_deref()),
-            ("failed_execution", Some("GOVERNANCE_TOWER_INACTIVE"))
-        );
-        assert_eq!(header(&app).held_udgt, 0);
-        assert_eq!(udgt(&app, &f.payer.address()), before);
-        assert!(!data(&app).keys().any(|k| k.starts_with(b"consensus:tower:")));
     }
 }
 

@@ -20,7 +20,8 @@ use crate::{
     settlement::Settlement,
     tower_execution::{keys_or_initial, status_or_initial},
     tower_state::{
-        close_span, open_span, stage_key_record, stage_status, TowerConfig, TowerView,
+        anchor_key, close_span, open_span, stage, stage_key_record, stage_status, TowerConfig,
+        TowerView,
     },
 };
 use bincode::Options;
@@ -200,10 +201,14 @@ pub(crate) fn validate_proposal(
 /// has had a span. A refusal stages nothing. The records are read as the
 /// tower's first block will write them when it has not run yet (Ruling R9).
 ///
-/// On success the current key's span closes at `effective_epoch`, a pending
-/// key's at the later of its own first epoch and `effective_epoch`, and the
-/// new key's span opens at `effective_epoch`; the new key is current with no
-/// pending key and the chain is unfrozen. Certification is untouched.
+/// On success (Rulings R27–R29) the floor is the first epoch the outgoing
+/// keys did not certify: the later of the current key's first epoch and the
+/// epoch after the last certified one. The current key's span closes at the
+/// floor, a pending key's at its own first epoch (it never certified), and
+/// the new key's span opens at `effective_epoch`. The key record's floor
+/// epoch becomes the floor, so no conflict below it is admitted, and the new
+/// key's bytes are stored by id. The new key is current with no pending key
+/// and the chain is unfrozen. Certification is untouched.
 pub(crate) fn set_committee_key(
     tower: Option<&TowerConfig>,
     staged: &mut Settlement,
@@ -223,9 +228,10 @@ pub(crate) fn set_committee_key(
         None => Some(0),
         Some(last) => last.checked_add(1),
     };
-    if next_epoch
-        .is_none_or(|next| effective_epoch < next.max(keys.current_effective_epoch))
-    {
+    let Some(floor) = next_epoch.map(|next| next.max(keys.current_effective_epoch)) else {
+        return Ok(Err(Rule("GOVERNANCE_TOWER_EPOCH")));
+    };
+    if effective_epoch < floor {
         return Ok(Err(Rule("GOVERNANCE_TOWER_EPOCH")));
     }
     let new_id = key_id(public_key);
@@ -242,15 +248,21 @@ pub(crate) fn set_committee_key(
     // Before block 1, stage the initial key's span with the initial records,
     // as `record_checkpoint` will, so it can be closed.
     if uninitialised {
-        open_span(staged, &key_id(&config.initial_key()?), 0)?;
+        open_span(
+            staged,
+            &key_id(&config.initial_key()?),
+            config.initial_effective_epoch,
+        )?;
     }
-    close_span(staged, config, &key_id(&keys.current), effective_epoch)?;
+    close_span(staged, config, &key_id(&keys.current), floor)?;
     if let Some((pending, from)) = keys.pending.take() {
-        close_span(staged, config, &key_id(&pending), from.max(effective_epoch))?;
+        close_span(staged, config, &key_id(&pending), from)?;
     }
     open_span(staged, &new_id, effective_epoch)?;
+    stage(staged, &anchor_key(&new_id), public_key.to_vec());
     keys.current = public_key.to_vec();
     keys.current_effective_epoch = effective_epoch;
+    keys.floor_epoch = floor;
     status.frozen = false;
     stage_status(staged, &status)?;
     stage_key_record(staged, &keys)?;

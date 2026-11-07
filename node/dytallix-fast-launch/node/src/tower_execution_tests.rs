@@ -97,6 +97,7 @@ impl Fixture {
         fixture.config.tower = Some(TowerConfig {
             epoch_length: E,
             initial_committee_key_hex: hex::encode(&fixture.committee.public),
+            initial_effective_epoch: 0,
             max_key_age_epochs,
         });
         fixture
@@ -425,17 +426,19 @@ fn admits_valid_certificate_and_advances_status() {
     });
 }
 
+/// Without a tower section the transport never reaches admission (Ruling
+/// R31); admission itself still refuses as `TOWER_INACTIVE`.
 #[test]
 fn rejects_tower_inactive() {
-    for kind in KINDS {
-        let fixture = Fixture::without_tower(kind);
-        let dir = tempfile::tempdir().unwrap();
-        let app = fixture.chain(&dir, 11);
-        rejected(
-            &verdict(&app, &cert(fixture.certificate(1))),
-            TOWER_INACTIVE,
-        );
-    }
+    let fixture = Fixture::without_tower(Kind::Plain);
+    let dir = tempfile::tempdir().unwrap();
+    let app = fixture.chain(&dir, 11);
+    let view = TowerView::committed(&app.storage);
+    let tx = TowerTx::Certificate(fixture.certificate(1));
+    assert_eq!(
+        admit(None, CHAIN, &view, 11, &tx, None).unwrap(),
+        Err(crate::runtime::governance_store::Rule(TOWER_INACTIVE))
+    );
 }
 
 #[test]
@@ -517,6 +520,7 @@ fn certificate_before_current_key_effective_epoch_rejected() {
             schema: 1,
             current: f.next.public.clone(),
             current_effective_epoch: 3,
+            floor_epoch: 0,
             pending: None,
         },
     )
@@ -677,17 +681,8 @@ fn foreign_block_with_two_certificates_executes_first_only() {
 #[test]
 fn checktx_and_finalize_agree() {
     for kind in KINDS {
-        // Inactive.
-        let off = Fixture::without_tower(kind);
-        let dir = tempfile::tempdir().unwrap();
-        let app = off.chain(&dir, 11);
-        for raw in [
-            cert(off.certificate(1)),
-            rot(off.rotation(2)),
-            conflict(off.conflict(1)),
-        ] {
-            rejected(&verdict(&app, &raw), TOWER_INACTIVE);
-        }
+        // Inactive chains: see
+        // tower_kinds_without_a_tower_section_are_unsupported_transports.
         // Expired.
         let short = Fixture::new(kind, 1);
         let dir = tempfile::tempdir().unwrap();
@@ -825,6 +820,7 @@ fn rotation_then_certificate_uses_new_key_and_promotes() {
                 schema: 1,
                 current: f.next.public.clone(),
                 current_effective_epoch: 2,
+                floor_epoch: 0,
                 pending: None,
             }
         );
@@ -852,8 +848,8 @@ fn conflict_freezes_and_blocks_certificates() {
         advance(app, 21);
         rejected(&verdict(app, &cert(f.certificate(2))), TOWER_FROZEN);
         rejected(&commit(app, vec![cert(f.certificate(2))])[0], TOWER_FROZEN);
-        // A second conflict is still evidence.
-        accepted(&verdict(app, &conflict(f.conflict(2))));
+        // Ruling R27: frozen, further evidence is refused uncounted.
+        rejected(&verdict(app, &conflict(f.conflict(2))), TOWER_FROZEN);
         history_ok(app);
     });
     // A conflict signed by the pending key is provable too.
@@ -904,39 +900,6 @@ fn counts_signature_checks() {
     let results = commit(&mut app, fits);
     assert_eq!(results[0].code, 0, "{results:?}");
     accepted(&results[1]);
-}
-
-#[test]
-fn inactive_kinds_rejected_without_config() {
-    for kind in KINDS {
-        let f = Fixture::without_tower(kind);
-        let dir = tempfile::tempdir().unwrap();
-        let mut app = f.chain(&dir, 11);
-        let txs = vec![
-            cert(f.certificate(1)),
-            rot(f.rotation(2)),
-            conflict(f.conflict(1)),
-        ];
-        for raw in &txs {
-            assert!(matches!(
-                wire(&f.config, raw),
-                Ok(WireTransaction::Tower(_))
-            ));
-            rejected(&verdict(&app, raw), TOWER_INACTIVE);
-        }
-        assert!(proposed(&app, txs.clone()).is_empty());
-        for result in commit(&mut app, txs) {
-            rejected(&result, TOWER_INACTIVE);
-        }
-        let prefix = crate::tower_state::PREFIX.as_bytes();
-        assert!(app
-            .storage
-            .db
-            .iterator(IteratorMode::From(prefix, Direction::Forward))
-            .next()
-            .is_none_or(|item| !item.unwrap().0.starts_with(prefix)));
-        history_ok(&app);
-    }
 }
 
 #[test]
@@ -1363,4 +1326,212 @@ fn queries_inactive_without_tower() {
             assert!(error.contains("tower inactive"), "{error}");
         }
     }
+}
+
+// Final-review fix wave (Rulings R27–R31).
+
+/// Stage a governance re-anchor to `key` from `effective_epoch` on a copy of
+/// the committed state, as its execution would.
+fn reanchored(app: &ConsensusApplication, f: &Fixture, key: &Committee, effective_epoch: u64) -> Settlement {
+    let mut staged = Settlement::new(app.storage.clone());
+    assert_eq!(
+        crate::governance_actions::set_committee_key(
+            f.config.tower.as_ref(),
+            &mut staged,
+            &key.public,
+            effective_epoch,
+        )
+        .unwrap(),
+        Ok(())
+    );
+    staged
+}
+/// Admit `tx` against what `staged` holds over the committed state.
+fn admitted_on(
+    app: &ConsensusApplication,
+    f: &Fixture,
+    staged: &Settlement,
+    tx: TowerTx,
+) -> Result<(), crate::runtime::governance_store::Rule> {
+    let height = app.info().unwrap().height;
+    let view = TowerView::new(&app.storage, staged);
+    admit(f.config.tower.as_ref(), CHAIN, &view, height, &tx, None).unwrap()
+}
+/// Two certificates for `epoch` by `signer`, for different blocks.
+fn conflict_by(signer: &Committee, epoch: u64) -> CertificateConflict {
+    CertificateConflict {
+        first: signed_certificate(signer, epoch, epoch * E, [1; 32], 2),
+        second: signed_certificate(signer, epoch, epoch * E, [9; 32], 2),
+    }
+}
+
+/// Ruling R27: a conflict is refused while the tower is already frozen,
+/// before any signature is counted, so the same evidence cannot be replayed
+/// for free and a block full of signature work still fits its budget.
+#[test]
+fn conflict_while_frozen_refused_before_counting() {
+    each_kind(4, 11, |f, app| {
+        accepted(&commit(app, vec![conflict(f.conflict(1))])[0]);
+        assert!(status(app).frozen);
+        rejected(&verdict(app, &conflict(f.conflict(1))), TOWER_FROZEN);
+        rejected(&commit(app, vec![conflict(f.conflict(1))])[0], TOWER_FROZEN);
+        history_ok(app);
+    });
+    let mut f = Fixture::new(Kind::Ordinary, 4);
+    let limit = 2;
+    f.config
+        .ordinary
+        .as_mut()
+        .unwrap()
+        .fee_profile
+        .max_block_signature_checks = limit;
+    let dir = tempfile::tempdir().unwrap();
+    let mut app = f.chain(&dir, 11);
+    accepted(&commit(&mut app, vec![conflict(f.conflict(1))])[0]);
+    let mut block: Vec<Vec<u8>> = (0..limit).map(|i| f.ordinary(&app, 0, i)).collect();
+    block.push(conflict(f.conflict(1)));
+    assert!(app.process_proposal(input(13, block.clone())).unwrap());
+    let results = commit(&mut app, block);
+    rejected(&results[limit as usize], TOWER_FROZEN);
+}
+
+/// The final review's critical finding: after a governance re-anchor, no key
+/// it superseded can freeze the tower again — not the outgoing key, not a key
+/// rotated away before it — while the re-anchored key's own conflicts still
+/// freeze (Ruling R27).
+#[test]
+fn reanchor_is_not_undone_by_superseded_keys() {
+    each_kind(4, 11, |f, app| {
+        // K0 certifies epoch 1, K1 certifies epoch 2, then governance
+        // re-anchors to K2 from epoch 3.
+        rotate_and_promote(f, app);
+        let staged = reanchored(app, f, &f.third, 3);
+        for stale in [conflict_by(&f.committee, 1), conflict_by(&f.next, 2)] {
+            assert_eq!(
+                admitted_on(app, f, &staged, TowerTx::Conflict(stale)),
+                Err(crate::runtime::governance_store::Rule(TOWER_NOT_A_CONFLICT))
+            );
+        }
+        assert_eq!(
+            admitted_on(app, f, &staged, TowerTx::Conflict(conflict_by(&f.third, 3))),
+            Ok(())
+        );
+    });
+}
+
+/// A key that arrived by re-anchor and was later rotated away stays
+/// provable for the epochs it certified (Ruling R29).
+#[test]
+fn reanchored_key_rotated_away_is_still_provable() {
+    each_kind(4, 21, |f, app| {
+        let fourth = Committee::seeded(10);
+        let tower = f.config.tower.as_ref();
+        let mut staged = reanchored(app, f, &f.third, 1);
+        let mut run = |tx: TowerTx| {
+            crate::tower_execution::execute(tower, CHAIN, &mut staged, 22, &tx, None).unwrap()
+        };
+        assert_eq!(run(TowerTx::Rotation(rotation_to(&f.third, &fourth.public, 2))), Ok(()));
+        assert_eq!(run(TowerTx::Certificate(f.certificate_by(&f.third, 1, 2))), Ok(()));
+        assert_eq!(run(TowerTx::Certificate(f.certificate_by(&fourth, 2, 2))), Ok(()));
+        assert_eq!(
+            admitted_on(app, f, &staged, TowerTx::Conflict(conflict_by(&f.third, 1))),
+            Ok(())
+        );
+    });
+}
+
+/// Ruling R31: with no tower section, tower bytes are an unsupported
+/// transport exactly as before the feature — the same result, gas and
+/// application hash as an unknown kind of the same length.
+#[test]
+fn tower_kinds_without_a_tower_section_are_unsupported_transports() {
+    for kind in KINDS {
+        let f = Fixture::without_tower(kind);
+        let txs = vec![
+            cert(f.certificate(1)),
+            rot(f.rotation(2)),
+            conflict(f.conflict(1)),
+        ];
+        // The same bytes with the kind's first letter changed.
+        let unknown: Vec<Vec<u8>> = txs
+            .iter()
+            .map(|raw| {
+                let mut raw = raw.clone();
+                let at = raw.windows(8).position(|w| w == b"\"type\":\"").unwrap() + 8;
+                raw[at] = b'x';
+                raw
+            })
+            .collect();
+        // Every later step (CheckTx, recheck, both proposal builders, block
+        // execution, metering and the activity record) branches on `wire`
+        // alone, so the same error means the same path. The application
+        // hash also commits to the bytes themselves, so only results compare.
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = f.chain(&dir, 11);
+        for (raw, other) in txs.iter().zip(&unknown) {
+            assert_eq!(
+                wire(&f.config, raw).unwrap_err().to_string(),
+                wire(&f.config, other).unwrap_err().to_string()
+            );
+            assert_eq!(app.check_tx(raw), app.check_tx(other));
+            assert_eq!(
+                app.recheck_ordinary_admission(raw),
+                app.recheck_ordinary_admission(other)
+            );
+        }
+        assert_eq!(executed(&app, txs.clone()), executed(&app, unknown.clone()));
+        assert!(proposed(&app, txs.clone()).is_empty());
+        let results = commit(&mut app, txs);
+        assert!(results.iter().all(|r| r.code != 0 && r.log != TOWER_INACTIVE));
+        let prefix = crate::tower_state::PREFIX.as_bytes();
+        assert!(app
+            .storage
+            .db
+            .iterator(IteratorMode::From(prefix, Direction::Forward))
+            .next()
+            .is_none_or(|item| !item.unwrap().0.starts_with(prefix)));
+        history_ok(&app);
+    }
+}
+
+/// Ruling R30: a chain that activates after genesis starts its initial key at
+/// the configured epoch. Its key record, span and floor start there, it
+/// certifies from there for `max_key_age_epochs`, and nothing earlier is
+/// admitted or provable.
+#[test]
+fn initial_key_starts_at_its_configured_epoch() {
+    for kind in KINDS {
+        let mut f = Fixture::new(kind, 2);
+        f.config.tower.as_mut().unwrap().initial_effective_epoch = 2;
+        let dir = tempfile::tempdir().unwrap();
+        // Before block 1, admission reads the configured start too.
+        let app = f.chain(&dir, 0);
+        let view = TowerView::committed(&app.storage);
+        assert_eq!(
+            view.span_or_initial(f.config.tower.as_ref().unwrap(), &f.committee.id())
+                .unwrap(),
+            Some(KeySpan::open(2))
+        );
+        drop(app);
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = f.chain(&dir, 41);
+        let record = key_record(&app);
+        assert_eq!(
+            (record.current_effective_epoch, record.floor_epoch),
+            (2, 2)
+        );
+        assert_eq!(span(&app, &f.committee), Some(KeySpan::open(2)));
+        rejected(&verdict(&app, &cert(f.certificate(1))), TOWER_KEY);
+        rejected(&verdict(&app, &conflict(f.conflict(1))), TOWER_NOT_A_CONFLICT);
+        accepted(&commit(&mut app, vec![cert(f.certificate(2))])[0]);
+        accepted(&commit(&mut app, vec![cert(f.certificate(3))])[0]);
+        rejected(&verdict(&app, &cert(f.certificate(4))), TOWER_KEY_EXPIRED);
+        history_ok(&app);
+    }
+    // The start must leave a representable checkpoint height.
+    let mut f = Fixture::new(Kind::Plain, 2);
+    f.config.tower.as_mut().unwrap().initial_effective_epoch = u64::MAX / E + 1;
+    assert!(f.config.validate().is_err());
+    f.config.tower.as_mut().unwrap().initial_effective_epoch = u64::MAX / E;
+    f.config.validate().unwrap();
 }

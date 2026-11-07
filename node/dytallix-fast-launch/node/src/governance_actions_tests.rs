@@ -333,6 +333,7 @@ fn tower() -> TowerConfig {
     TowerConfig {
         epoch_length: 10,
         initial_committee_key_hex: hex::encode(key(7)),
+        initial_effective_epoch: 0,
         max_key_age_epochs: 4,
     }
 }
@@ -382,6 +383,7 @@ fn keys_of(
         schema: 1,
         current,
         current_effective_epoch,
+        floor_epoch: 0,
         pending,
     }
 }
@@ -485,27 +487,37 @@ fn set_committee_key_closes_spans_and_opens_new() {
     });
     let (outcome, staged) = reanchor(&storage, key(4), 8);
     assert_eq!(outcome, Ok(()));
-    // The pending key's first epoch is before the new key's: it closes at 8.
+    // Rulings R27/R28: the floor is epoch 3, the first the outgoing keys did
+    // not certify. The current key closes there, not at the new key's first
+    // epoch; the pending key never certified, so its span is empty.
     assert_eq!(
         span_of(&staged, &key(2)),
-        KeySpan { schema: 1, effective_epoch: 1, until_epoch: Some(8) }
+        KeySpan { schema: 1, effective_epoch: 1, until_epoch: Some(3) }
     );
     assert_eq!(
         span_of(&staged, &key(3)),
-        KeySpan { schema: 1, effective_epoch: 6, until_epoch: Some(8) }
+        KeySpan { schema: 1, effective_epoch: 6, until_epoch: Some(6) }
     );
     assert_eq!(span_of(&staged, &key(4)), KeySpan::open(8));
+    let mut expected = keys_of(key(4), 8, None);
+    expected.floor_epoch = 3;
     assert_eq!(
         CommitteeKeyRecord::decode(&staged.tower[KEY_KEY.as_bytes()]).unwrap(),
-        keys_of(key(4), 8, None)
+        expected
+    );
+    // Ruling R29: the new key's bytes are kept by id.
+    assert_eq!(
+        staged.tower[crate::tower_state::anchor_key(&key_id(&key(4))).as_bytes()],
+        key(4)
     );
     // Unfrozen, with certification untouched.
     assert_eq!(
         TowerStatus::decode(&staged.tower[STATUS_KEY.as_bytes()]).unwrap(),
         status_of(20, Some(2), false)
     );
-    // Nothing else is written: three spans, the key record and the status.
-    assert_eq!(staged.tower.len(), 5);
+    // Nothing else is written: three spans, the anchored key, the key record
+    // and the status.
+    assert_eq!(staged.tower.len(), 6);
 
     // A pending key that takes effect after the new key closes at its own
     // first epoch, so its span covers nothing.

@@ -50,6 +50,10 @@ pub fn rotation_key(key_id: &[u8; 32]) -> String {
 pub fn span_key(key_id: &[u8; 32]) -> String {
     format!("consensus:tower:v1:span:{}", hex::encode(key_id))
 }
+/// The public key a governance re-anchor installed, by its id (Ruling R29).
+pub fn anchor_key(key_id: &[u8; 32]) -> String {
+    format!("consensus:tower:v1:anchor:{}", hex::encode(key_id))
+}
 
 /// The `tower` section of the consensus configuration.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,8 +61,12 @@ pub fn span_key(key_id: &[u8; 32]) -> String {
 pub struct TowerConfig {
     /// Blocks per epoch; a checkpoint is the block at each multiple.
     pub epoch_length: u64,
-    /// The committee key in force from epoch 0 (ML-DSA-65, 1,952 bytes).
+    /// The committee key (ML-DSA-65, 1,952 bytes) in force from
+    /// `initial_effective_epoch`.
     pub initial_committee_key_hex: String,
+    /// The first epoch the initial key certifies. A chain that activates the
+    /// tower after genesis starts its key at the epoch it activates in.
+    pub initial_effective_epoch: u64,
     /// Epochs a key may certify after it takes effect.
     pub max_key_age_epochs: u64,
 }
@@ -69,6 +77,12 @@ impl TowerConfig {
         ensure!(
             self.max_key_age_epochs >= 1,
             "Tower key age bound is below 1"
+        );
+        ensure!(
+            self.initial_effective_epoch
+                .checked_mul(self.epoch_length)
+                .is_some(),
+            "Tower initial effective epoch is beyond the last checkpoint height"
         );
         self.initial_key()?;
         Ok(())
@@ -103,6 +117,10 @@ pub struct CommitteeKeyRecord {
     #[serde(with = "hex_bytes")]
     pub current: Vec<u8>,
     pub current_effective_epoch: u64,
+    /// The first epoch no key from before the last re-anchor may certify; a
+    /// conflict below it is not admitted. Before any re-anchor, the initial
+    /// key's effective epoch (Ruling R27).
+    pub floor_epoch: u64,
     /// The next key and the first epoch it certifies.
     #[serde(with = "pending")]
     pub pending: Option<(Vec<u8>, u64)>,
@@ -191,17 +209,23 @@ impl TowerStatus {
 }
 
 impl CommitteeKeyRecord {
-    /// The record from the configuration's key, in force from epoch 0.
+    /// The record from the configuration's key, in force from its
+    /// configured effective epoch.
     pub fn initial(config: &TowerConfig) -> Result<Self> {
         Ok(Self {
             schema: SCHEMA,
             current: config.initial_key()?,
-            current_effective_epoch: 0,
+            current_effective_epoch: config.initial_effective_epoch,
+            floor_epoch: config.initial_effective_epoch,
             pending: None,
         })
     }
     pub fn validate(&self) -> Result<()> {
         ensure!(self.schema == SCHEMA, "Tower key record schema");
+        ensure!(
+            self.floor_epoch <= self.current_effective_epoch,
+            "Tower key record floor is after its current key's first epoch"
+        );
         ensure!(
             self.current.len() == PUBLIC_KEY_BYTES
                 && self
@@ -303,6 +327,7 @@ pub enum Entry {
     Certificate,
     Rotation,
     Span,
+    Anchor,
 }
 
 /// The number in a key suffix, in the one form the key functions write:
@@ -322,7 +347,7 @@ fn is_key_id_hex(id: &str) -> bool {
 }
 
 /// Check one stored entry of the namespace on its own: the key must be one
-/// of the six shapes this module writes, and the value must decode as that
+/// of the seven shapes this module writes, and the value must decode as that
 /// shape's record. A checkpoint's height must be a positive multiple of the
 /// epoch length; the caller checks it against the head and the block's hash.
 /// Anything else is refused.
@@ -361,6 +386,14 @@ pub fn check_entry(config: &TowerConfig, key: &[u8], value: &[u8]) -> Result<Ent
         ensure!(is_key_id_hex(id), "Tower span key is malformed");
         KeySpan::decode(value).context("Tower span record")?;
         return Ok(Entry::Span);
+    }
+    if let Some(id) = suffix.strip_prefix("v1:anchor:") {
+        ensure!(is_key_id_hex(id), "Tower anchor key is malformed");
+        ensure!(
+            value.len() == PUBLIC_KEY_BYTES && hex::encode(key_id(value)) == id,
+            "Tower anchor record is not the key its id names"
+        );
+        return Ok(Entry::Anchor);
     }
     anyhow::bail!("Unknown tower record")
 }
@@ -428,16 +461,20 @@ impl<'a> TowerView<'a> {
             .map(|raw| KeySpan::decode(&raw))
             .transpose()
     }
+    /// The key a re-anchor installed under this id.
+    pub fn anchor(&self, key_id: &[u8; 32]) -> Result<Option<Vec<u8>>> {
+        self.get(&anchor_key(key_id))
+    }
     /// The span of the key with this id. Before the first block initialises
-    /// the tower, the configured initial key's span reads as open from epoch
-    /// 0, as `record_checkpoint` will write it (Ruling R9).
+    /// the tower, the configured initial key's span reads as open from its
+    /// effective epoch, as `record_checkpoint` will write it (Ruling R9).
     pub fn span_or_initial(&self, config: &TowerConfig, id: &[u8; 32]) -> Result<Option<KeySpan>> {
         if let Some(span) = self.span(id)? {
             return Ok(Some(span));
         }
         Ok(
             (self.key_record()?.is_none() && key_id(&config.initial_key()?) == *id)
-                .then(|| KeySpan::open(0)),
+                .then(|| KeySpan::open(config.initial_effective_epoch)),
         )
     }
 }
@@ -455,7 +492,7 @@ pub(crate) fn stage_key_record(staged: &mut Settlement, record: &CommitteeKeyRec
     Ok(())
 }
 /// Open the span of a key that certifies from `effective_epoch`: the initial
-/// key, a rotation's new key, or (Task 5) a re-anchored key.
+/// key, a rotation's new key, or a re-anchored key.
 pub(crate) fn open_span(
     staged: &mut Settlement,
     key_id: &[u8; 32],
