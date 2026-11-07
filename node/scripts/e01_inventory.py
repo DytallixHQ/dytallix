@@ -50,7 +50,7 @@ ROUTES = [
     {
         "role": "development_signing",
         "algorithm": "ML-DSA-65 (FIPS 204)",
-        "policy": "Key generation and signing for fixtures, tests and qualification harnesses (state-sync-join); no production signing path uses it. The legacy signed-transaction route was removed (E04 gap 14)",
+        "policy": "Key generation and signing for fixtures, tests and qualification harnesses (state-sync-join; the tower end-to-end run's test committee key and certifier, listed under tooling); no production signing path uses it. The legacy signed-transaction route was removed (E04 gap 14)",
         "files": [
             "crates/runtime-crypto/src/lib.rs",
             "crates/runtime-crypto/src/dilithium_fips204.rs",
@@ -132,6 +132,19 @@ ROUTES = [
             "consensus/cometbft/upstream/light/verifier.go",
             "consensus/cometbft/upstream/config/statesync_sources_pqc.go",
             "consensus/cometbft/upstream/node/services_pqc.go",
+        ],
+    },
+    {
+        "role": "checkpoint_tower_verification",
+        "algorithm": "ML-DSA-65 (FIPS 204, pure, empty context)",
+        "policy": "Checkpoint certificates, committee rotations and certificate conflicts (Towers plan 1) verify against the committee key in force for their epoch; the signed messages are domain-separated and bind the chain ID. The application verifies in consensus (tower_execution admit_certificate, admit_rotation, admit_conflict through runtime-crypto tower::verify); light clients verify the same encodings in Go (internal/tower Verify, towerlight VerifyHeaderWith, dytallix-comet-verify tower). No production signer exists in this repository",
+        "files": [
+            "crates/runtime-crypto/src/tower.rs",
+            "crates/protocol-types/src/tower.rs",
+            "dytallix-fast-launch/node/src/tower_execution.rs",
+            "consensus/cometbft/internal/tower/wire.go",
+            "consensus/cometbft/internal/towerlight/verify.go",
+            "consensus/cometbft/cmd/dytallix-comet-verify/tower.go",
         ],
     },
     {

@@ -128,7 +128,7 @@
           "sha256": "ed1c53e3a56484466f22f846cc2e1181be46700767f27b52542bc4cb66347dde"
         }
       ],
-      "policy": "Key generation and signing for fixtures, tests and qualification harnesses (state-sync-join); no production signing path uses it. The legacy signed-transaction route was removed (E04 gap 14)",
+      "policy": "Key generation and signing for fixtures, tests and qualification harnesses (state-sync-join; the tower end-to-end run's test committee key and certifier, listed under tooling); no production signing path uses it. The legacy signed-transaction route was removed (E04 gap 14)",
       "role": "development_signing"
     },
     {
@@ -295,6 +295,37 @@
       ],
       "policy": "A joining node verifies operator-exported light blocks from the configured trusted height by sequential verification; the trust period stays below the evidence age; PQC-only builds refuse RPC light-client servers",
       "role": "state_sync_light_client"
+    },
+    {
+      "algorithm": "ML-DSA-65 (FIPS 204, pure, empty context)",
+      "files": [
+        {
+          "path": "crates/runtime-crypto/src/tower.rs",
+          "sha256": "f548eea749a1e96f9c5933b39c2244db89b9b3acbf067bcaa142fa2fe6d2dbbf"
+        },
+        {
+          "path": "crates/protocol-types/src/tower.rs",
+          "sha256": "ad35857ea39e5dce5978954c2d7a2e0aa8bff96e0080bb29936821e1c88e0974"
+        },
+        {
+          "path": "dytallix-fast-launch/node/src/tower_execution.rs",
+          "sha256": "795e1d008d201ba6efad66770f3d8f10638b39ed39dab90c333d5551c65c0957"
+        },
+        {
+          "path": "consensus/cometbft/internal/tower/wire.go",
+          "sha256": "5faa3d6aa760dcf5eeba409f08cee2d8fc8ec4770598a8b57ed78a69a311d38c"
+        },
+        {
+          "path": "consensus/cometbft/internal/towerlight/verify.go",
+          "sha256": "c33bebcf217be31a5aff7aaf0c74c550586572e21c0e80bac6fcd30d571852c2"
+        },
+        {
+          "path": "consensus/cometbft/cmd/dytallix-comet-verify/tower.go",
+          "sha256": "efd2aa442648eb090239c24c9c2f9dea12cb363576a6574b73824f043a96b1b4"
+        }
+      ],
+      "policy": "Checkpoint certificates, committee rotations and certificate conflicts (Towers plan 1) verify against the committee key in force for their epoch; the signed messages are domain-separated and bind the chain ID. The application verifies in consensus (tower_execution admit_certificate, admit_rotation, admit_conflict through runtime-crypto tower::verify); light clients verify the same encodings in Go (internal/tower Verify, towerlight VerifyHeaderWith, dytallix-comet-verify tower). No production signer exists in this repository",
+      "role": "checkpoint_tower_verification"
     },
     {
       "algorithm": "SLH-DSA-SHAKE-256s",

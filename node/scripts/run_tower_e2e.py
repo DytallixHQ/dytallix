@@ -96,6 +96,11 @@ PRUNING = {4: 'leaf_hashes', 5: 'drop_commits'}
 MIN_BLOCKS = 100
 MIN_CERTIFIED = 80
 HALT_EPOCHS = 3
+# After the certifier stops, a certificate it already broadcast may still be
+# included: certified_height must hold for this many blocks before the halt
+# check takes its baseline.
+SETTLE_BLOCKS = 5
+SETTLE_TIMEOUT = 120
 VERIFY_HEIGHT = 5
 IMAGE = 'dyt-tower-e2e-build'
 DOCKERFILE = ('FROM rust:1.88-bookworm\nRUN apt-get update && apt-get install -y --no-install-recommends '
@@ -372,6 +377,23 @@ class Scenario:
                      lambda: (lambda s: s if s['certified_height'] > height else None)(self.status()))
         return found or self.status()
 
+    def settle_certified(self):
+        """/tower/status once certified_height has not changed for
+        SETTLE_BLOCKS consecutive blocks; Failed after SETTLE_TIMEOUT s."""
+        deadline = time.monotonic() + SETTLE_TIMEOUT
+        status = self.status()
+        since = self.rpc(0).height()[0]
+        while time.monotonic() < deadline:
+            self.nodes_alive()
+            time.sleep(0.5)
+            height, current = self.rpc(0).height()[0], self.status()
+            if current['certified_height'] != status['certified_height']:
+                status, since = current, height
+            elif height - since >= SETTLE_BLOCKS:
+                return current
+        raise Failed(f'certified_height did not hold for {SETTLE_BLOCKS} blocks within {SETTLE_TIMEOUT} s '
+                     f'after the certifier stopped (last {status["certified_height"]})')
+
     def setup(self):
         for d in (self.work, self.logs, self.out):
             d.mkdir(mode=0o700, parents=d is self.work)
@@ -424,7 +446,7 @@ class Scenario:
 
         # Phase 2: the certifier stops for HALT_EPOCHS epochs.
         self.stop_signer()
-        stopped = self.status()
+        stopped = self.settle_certified()
         start_height = self.rpc(0).height()[0]
         target = start_height + (HALT_EPOCHS + 1) * EPOCH_LENGTH
         samples = []
