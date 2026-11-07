@@ -82,6 +82,24 @@ func OpenArchive(db dbm.DB, mode Mode) (*Archive, error) {
 	return &Archive{db: db, mode: mode, archived: archived}, nil
 }
 
+// OpenArchiveForReading opens the archive in db with the mode it stores,
+// writing nothing: an exporter reads it without setting or changing a mode.
+// A database without a stored mode holds no archive and is refused.
+func OpenArchiveForReading(db dbm.DB) (*Archive, error) {
+	if db == nil {
+		return nil, errors.New("towerprune: nil archive database")
+	}
+	stored, err := db.Get([]byte(modeKey))
+	if err != nil {
+		return nil, err
+	}
+	if stored == nil {
+		return nil, errors.New("towerprune: database holds no tower archive")
+	}
+	// With the stored mode, OpenArchive only reads.
+	return OpenArchive(db, Mode(stored))
+}
+
 // Mode returns the archive's mode.
 func (a *Archive) Mode() Mode { return a.mode }
 

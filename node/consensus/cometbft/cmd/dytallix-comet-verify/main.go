@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net"
 	"net/url"
 	"os"
@@ -137,13 +138,19 @@ func verify(rpcURL, genesisFile string, height int64) (map[string]any, error) {
 	}, nil
 }
 
-func run() error {
-	rpc := flag.String("rpc", "", "numeric loopback HTTP RPC endpoint")
-	genesis := flag.String("genesis", "", "expected local engine genesis file")
-	height := flag.Int64("height", 0, "explicit committed height to verify")
-	dynamic := flag.Bool("dynamic", false, "verify all headers and validator changes from trusted genesis; maximum 256 heights")
-	flag.Parse()
-	if flag.NArg() != 0 {
+func run(args []string, stdout io.Writer) error {
+	if len(args) > 0 && args[0] == "tower" {
+		return runTower(args[1:], stdout)
+	}
+	flags := flag.NewFlagSet("dytallix-comet-verify", flag.ContinueOnError)
+	rpc := flags.String("rpc", "", "numeric loopback HTTP RPC endpoint")
+	genesis := flags.String("genesis", "", "expected local engine genesis file")
+	height := flags.Int64("height", 0, "explicit committed height to verify")
+	dynamic := flags.Bool("dynamic", false, "verify all headers and validator changes from trusted genesis; maximum 256 heights")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if flags.NArg() != 0 {
 		return errors.New("unexpected positional arguments")
 	}
 	var result map[string]any
@@ -156,10 +163,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(os.Stdout).Encode(result)
+	return json.NewEncoder(stdout).Encode(result)
 }
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:], os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

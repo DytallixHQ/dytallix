@@ -265,3 +265,45 @@ func TestOpenArchiveRefusesOffAndDamage(t *testing.T) {
 		t.Fatal("opened a damaged mark")
 	}
 }
+
+// An export reads an archive with the mode it holds and writes nothing:
+// not a mode into an empty database, not an upgrade.
+func TestOpenArchiveForReadingWritesNothing(t *testing.T) {
+	empty := dbm.NewMemDB()
+	if _, err := OpenArchiveForReading(empty); err == nil {
+		t.Fatal("opened a database with no archive")
+	}
+	if raw, _ := empty.Get([]byte(modeKey)); raw != nil {
+		t.Fatalf("stored mode %q", raw)
+	}
+	for _, mode := range []Mode{ModeLeafHashes, ModeDropCommits} {
+		db := dbm.NewMemDB()
+		writer := openArchive(t, db, mode)
+		blocks := chainOf(t, 3, 4, mode)
+		for _, p := range blocks {
+			if err := writer.Put(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		reader, err := OpenArchiveForReading(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if reader.Mode() != mode || reader.ArchivedHeight() != 4 {
+			t.Fatalf("%s: mode %s, archived %d", mode, reader.Mode(), reader.ArchivedHeight())
+		}
+		if got, err := reader.Get(3); err != nil || !bytes.Equal(got.HeaderProto, blocks[0].HeaderProto) {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		if raw, _ := db.Get([]byte(modeKey)); Mode(raw) != mode {
+			t.Fatalf("%s: stored mode became %q", mode, raw)
+		}
+	}
+	bad := dbm.NewMemDB()
+	if err := bad.Set([]byte(modeKey), []byte(ModeOff)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenArchiveForReading(bad); err == nil {
+		t.Fatal("opened an archive with mode off")
+	}
+}
