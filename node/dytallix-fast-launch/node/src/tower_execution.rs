@@ -10,7 +10,8 @@
 //! acceptance is code 0. Neither charges gas or writes a receipt.
 //!
 //! Certificate: `TOWER_INACTIVE`, `TOWER_VERSION`, `TOWER_HEIGHT`,
-//! `TOWER_EPOCH_STALE`, `TOWER_BLOCK_HASH`, `TOWER_KEY`, `TOWER_KEY_EXPIRED`,
+//! `TOWER_EPOCH_STALE`, `TOWER_BLOCK_HASH`, `TOWER_KEY` (also an epoch before
+//! the selected key's first), `TOWER_KEY_EXPIRED`,
 //! `TOWER_FROZEN`, `TOWER_SIGNATURE`. Rotation: `TOWER_INACTIVE`,
 //! `TOWER_VERSION`, `TOWER_KEY`, `TOWER_ROTATION_KEY_REUSED`,
 //! `TOWER_ROTATION_EPOCH`, `TOWER_FROZEN`, `TOWER_SIGNATURE`. Conflict:
@@ -222,10 +223,16 @@ fn admit_certificate(
     if c.key_id != key_id(key) {
         refuse!(TOWER_KEY);
     }
+    // Ruling R16: never before the selected key's first epoch. A re-anchored
+    // key has no pending record, so `key_for_epoch` picks it for every epoch;
+    // this keeps it to the epochs its span covers.
     let effective = match &keys.pending {
         Some((_, from)) if c.epoch >= *from => *from,
         _ => keys.current_effective_epoch,
     };
+    if c.epoch < effective {
+        refuse!(TOWER_KEY);
+    }
     if c.epoch >= effective.saturating_add(config.max_key_age_epochs) {
         refuse!(TOWER_KEY_EXPIRED);
     }

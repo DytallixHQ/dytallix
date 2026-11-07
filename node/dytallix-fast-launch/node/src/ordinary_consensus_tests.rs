@@ -4411,6 +4411,50 @@ mod governance {
         f.open(dir.path());
     }
 
+    /// Ruling R16: after a re-anchor at epoch E with nothing certified past
+    /// E - 2, the new key's certificate for epoch E - 1 is refused `TOWER_KEY`
+    /// by CheckTx and in a block, and its epoch-E certificate is admitted.
+    #[test]
+    fn certificate_before_reanchored_key_effective_epoch_rejected() {
+        let (initial, next) = (committee(7), committee(8));
+        let f = reanchoring(Some(&initial));
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = f.initialized(dir.path());
+        let tx = propose(&app, &f.active, 1, CLASS_COMMITTEE, set_key_data(&next, 3));
+        assert_eq!(codes(&commit(&mut app, 1, vec![tx])), vec![0]);
+        let txs = vec![deposit(&app, &f.payer, 1, 5)];
+        commit(&mut app, 2, txs);
+        let txs = vec![vote(&app, &f.active, 1, v3::VoteChoice::Yes)];
+        commit(&mut app, 3, txs);
+        for height in 4..=8 {
+            commit(&mut app, height, vec![]);
+        }
+        assert_eq!(tower_keys(&app).current, next.public);
+        assert_eq!(tower_status(&app).last_certified_epoch, None);
+        // Epoch 2 (height 4) is below the key's first epoch, 3.
+        let early = certificate_tx(&certificate(&next, 2, hash_at(4)));
+        assert_eq!(app.check_tx_result(&early).unwrap().log, "TOWER_KEY");
+        // Recheck and the proposal builder agree with CheckTx.
+        assert_eq!(
+            app.check_tx_result(&early).unwrap(),
+            app.recheck_ordinary_admission(&early)
+        );
+        assert!(app
+            .prepare_proposal(9, 90, 0, vec![early.clone()], 1 << 20)
+            .unwrap()
+            .is_empty());
+        let result = commit(&mut app, 9, vec![early]);
+        assert_eq!(
+            result.tx_results.iter().map(|r| (r.code, r.log.as_str())).collect::<Vec<_>>(),
+            vec![(1, "TOWER_KEY")]
+        );
+        assert_eq!(tower_status(&app).last_certified_epoch, None);
+        let on_time = certificate_tx(&certificate(&next, 3, hash_at(6)));
+        assert_eq!(app.check_tx_result(&on_time).unwrap().code, 0);
+        assert_eq!(codes(&commit(&mut app, 10, vec![on_time])), vec![0]);
+        assert_eq!(tower_status(&app).last_certified_epoch, Some(3));
+    }
+
     /// The same proposal on a chain without a tower section executes to a
     /// failure that refunds the deposit and writes nothing.
     #[test]

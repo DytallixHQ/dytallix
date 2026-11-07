@@ -493,6 +493,51 @@ fn rejects_tower_key() {
     });
 }
 
+/// Ruling R16: the key `key_for_epoch` selects certifies nothing before its
+/// own effective epoch. A re-anchor is how a key comes to be current with a
+/// first epoch ahead of the certified ones (the engine-level case is
+/// `certificate_before_reanchored_key_effective_epoch_rejected`); here the
+/// records are staged directly and `admit` is called on them.
+#[test]
+fn certificate_before_current_key_effective_epoch_rejected() {
+    let f = Fixture::new(Kind::Plain, 4);
+    let dir = tempfile::tempdir().unwrap();
+    let storage = Arc::new(Storage::open(dir.path().join("db")).unwrap());
+    let mut staged = Settlement::new(storage.clone());
+    for epoch in 1..=4 {
+        stage(
+            &mut staged,
+            &checkpoint_key(epoch * E),
+            block_hash(epoch * E).to_vec(),
+        );
+    }
+    crate::tower_state::stage_key_record(
+        &mut staged,
+        &CommitteeKeyRecord {
+            schema: 1,
+            current: f.next.public.clone(),
+            current_effective_epoch: 3,
+            pending: None,
+        },
+    )
+    .unwrap();
+    let view = TowerView::new(&storage, &staged);
+    let tower = f.config.tower.as_ref();
+    let admit_epoch = |signer: &Committee, epoch: u64| {
+        let tx = TowerTx::Certificate(f.certificate_by(signer, epoch, 2));
+        admit(tower, CHAIN, &view, 41, &tx, None).unwrap()
+    };
+    let key = Err(crate::runtime::governance_store::Rule(TOWER_KEY));
+    // The new key may not certify epochs 1 and 2, before its epoch 3, and
+    // the old key is not current.
+    for epoch in [1, 2] {
+        assert_eq!(admit_epoch(&f.next, epoch), key, "{epoch}");
+    }
+    assert_eq!(admit_epoch(&f.committee, 3), key);
+    assert_eq!(admit_epoch(&f.next, 3), Ok(()));
+    assert_eq!(admit_epoch(&f.next, 4), Ok(()));
+}
+
 #[test]
 fn rejects_tower_key_expired() {
     // A key certifies `max_key_age_epochs` epochs from its effective epoch 0.
