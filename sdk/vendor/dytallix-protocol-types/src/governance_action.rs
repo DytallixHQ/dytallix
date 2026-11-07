@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 
 pub const CLASS_PARAMETER_CHANGE: u16 = 1;
 pub const CLASS_VALIDATOR_REGISTRY: u16 = 2;
+/// Re-anchor of the checkpoint tower's committee key (Towers plan 1).
+pub const CLASS_COMMITTEE: u16 = 3;
 
 /// The fee values governance may set (gas price, per-resource costs and the
 /// account creation fee). Every other profile field stays unchanged.
@@ -42,6 +44,17 @@ pub enum RegistryChange {
     Remove { validator_id: String },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CommitteeChange {
+    /// Replace the committee key, from `effective_epoch` on, whatever the
+    /// current and pending keys are, and lift a conflict freeze. The key is
+    /// an ML-DSA-65 public key (1,952 bytes); the chain checks its length.
+    SetCommitteeKey {
+        public_key: Vec<u8>,
+        effective_epoch: u64,
+    },
+}
+
 #[derive(Default)]
 struct Out(Vec<u8>);
 impl Out {
@@ -53,6 +66,10 @@ impl Out {
     }
     fn u128(&mut self, value: u128) {
         self.0.extend(value.to_le_bytes());
+    }
+    fn bytes(&mut self, value: &[u8]) {
+        self.u64(value.len() as u64);
+        self.0.extend(value);
     }
     fn text(&mut self, value: &str) {
         self.u64(value.len() as u64);
@@ -129,6 +146,24 @@ impl RegistryChange {
     }
 }
 
+impl CommitteeChange {
+    /// Canonical action data for a `CLASS_COMMITTEE` proposal.
+    pub fn action_data(&self) -> Vec<u8> {
+        let mut out = Out::default();
+        match self {
+            Self::SetCommitteeKey {
+                public_key,
+                effective_epoch,
+            } => {
+                out.u32(0);
+                out.bytes(public_key);
+                out.u64(*effective_epoch);
+            }
+        }
+        out.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -145,6 +180,78 @@ mod tests {
             }
             .action_data(),
             [&[1, 0, 0, 0][..], &2u64.to_le_bytes(), b"v1"].concat()
+        );
+    }
+
+    fn unhex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// Classes 1 and 2 keep their bytes (Task 5 appends class 3 and changes
+    /// nothing else). These were captured before class 3 existed.
+    #[test]
+    fn existing_governance_encodings_unchanged() {
+        let fees = FeeValues {
+            gas_price: 2,
+            transaction_overhead: 3,
+            receipt_metadata_cost: 4,
+            wire_byte_cost: 5,
+            read_byte_cost: 6,
+            write_byte_cost: 7,
+            action_costs: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            signature_costs: BTreeMap::from([("mldsa65".to_string(), 9)]),
+            validator_proof_costs: BTreeMap::from([("mldsa65".to_string(), 10)]),
+            governance_action_costs: [13, 14, 15],
+            account_creation_fee_udrt: 1000,
+        };
+        assert_eq!((CLASS_PARAMETER_CHANGE, CLASS_VALIDATOR_REGISTRY), (1, 2));
+        for (change, hex) in [
+            (ParameterChange::Fees(fees), FEES_HEX),
+            (ParameterChange::MinSelfBond(1), "0100000001000000000000000000000000000000"),
+            (ParameterChange::MaxActive(16), "020000001000000000000000"),
+        ] {
+            assert_eq!(change.action_data(), unhex(hex), "{change:?}");
+        }
+        for (change, hex) in [
+            (
+                RegistryChange::Add {
+                    validator_id: "v1".into(),
+                    owner: "o".into(),
+                },
+                "000000000200000000000000763101000000000000006f",
+            ),
+            (
+                RegistryChange::Remove {
+                    validator_id: "v1".into(),
+                },
+                "0100000002000000000000007631",
+            ),
+        ] {
+            assert_eq!(change.action_data(), unhex(hex), "{change:?}");
+        }
+    }
+
+    const FEES_HEX: &str = "000000000200000000000000030000000000000004000000000000000500000000000000060000000000000007000000000000000100000000000000020000000000000003000000000000000400000000000000050000000000000006000000000000000700000000000000080000000000000009000000000000000a000000000000000b000000000000000c00000000000000010000000000000007000000000000006d6c64736136350900000000000000010000000000000007000000000000006d6c64736136350a000000000000000d000000000000000e000000000000000f00000000000000e8030000000000000000000000000000";
+
+    #[test]
+    fn committee_change_has_fixed_bytes() {
+        assert_eq!(CLASS_COMMITTEE, 3);
+        assert_eq!(
+            CommitteeChange::SetCommitteeKey {
+                public_key: vec![0xab, 0xcd],
+                effective_epoch: 9,
+            }
+            .action_data(),
+            [
+                &[0, 0, 0, 0][..],
+                &2u64.to_le_bytes(),
+                &[0xab, 0xcd],
+                &9u64.to_le_bytes()
+            ]
+            .concat()
         );
     }
 }

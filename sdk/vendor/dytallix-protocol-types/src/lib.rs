@@ -45,3 +45,5 @@ pub mod ordinary_fees;
 /// Strict public ordinary RPC views. Reported context is not a light-client proof.
 pub mod ordinary_client;
 
+/// Tower checkpoint-certificate wire types and signed-message builders.
+pub mod tower;

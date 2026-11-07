@@ -4,7 +4,7 @@
   "package_version": "0.1.0",
   "vendor_path": "vendor/dytallix-protocol-types",
   "source_repository": "https://github.com/DytallixHQ/dytallix",
-  "source_head": "ba131b655d9066a70ba97e9239a97e78fcf420b2",
+  "source_head": "16ba962156e9302ca836b1d7259dbed2e2b3f87c",
   "source_kind": "working_tree_snapshot",
   "source_head_is_complete_snapshot": false,
   "source_description": "Exact bytes of node/crates/protocol-types and node/LICENSE, copied by scripts/sync_protocol_vendor.py. The file hashes, not source_head alone, identify this snapshot.",
@@ -31,8 +31,8 @@
     {
       "path": "src/governance_action.rs",
       "source_path": "crates/protocol-types/src/governance_action.rs",
-      "bytes": 4642,
-      "sha256": "0cff441d1a7f2b03fa4c9be9621a6e405e232200923f0e08aae63e9b8a89ff7e"
+      "bytes": 8688,
+      "sha256": "2b2881696695460d53ef19c85b55a31a1d2e6e251ed8244c1306e26ca48f2583"
     },
     {
       "path": "src/hash.rs",
@@ -43,8 +43,8 @@
     {
       "path": "src/lib.rs",
       "source_path": "crates/protocol-types/src/lib.rs",
-      "bytes": 1574,
-      "sha256": "440287cebfeeb53335dba8a4192c7dc2fe6b3157f6ee5bdb6a99cce3c3690296"
+      "bytes": 1662,
+      "sha256": "a2d79ca566735e370433183ae3a642627496d3ec81c5a6d460c36d5225b6c5a2"
     },
     {
       "path": "src/native_account.rs",
@@ -107,6 +107,18 @@
       "sha256": "5db32156e91ddab8ec5d1ba646b42856b7be581c2a410d8bbad9289ab172c5cf"
     },
     {
+      "path": "src/tower.rs",
+      "source_path": "crates/protocol-types/src/tower.rs",
+      "bytes": 7527,
+      "sha256": "ad35857ea39e5dce5978954c2d7a2e0aa8bff96e0080bb29936821e1c88e0974"
+    },
+    {
+      "path": "src/tower_tests.rs",
+      "source_path": "crates/protocol-types/src/tower_tests.rs",
+      "bytes": 10240,
+      "sha256": "7a96cf007da0a8e1967ad604a9657d2288abf02bc65e3436e2455bdcb0fb8ae2"
+    },
+    {
       "path": "src/tx.rs",
       "source_path": "crates/protocol-types/src/tx.rs",
       "bytes": 15312,
@@ -117,6 +129,18 @@
       "source_path": "crates/protocol-types/src/units.rs",
       "bytes": 3830,
       "sha256": "981aa02b9c99f832e4613ef12780a11c854412f43c48a677f3cabff228d76769"
+    },
+    {
+      "path": "testdata/state_proof_vector.json",
+      "source_path": "crates/protocol-types/testdata/state_proof_vector.json",
+      "bytes": 24384,
+      "sha256": "0af9cc70e6a70426f3a441bd81b7ece7c061e3c1ce205d77503680d56df46ae6"
+    },
+    {
+      "path": "testdata/tower_vectors.json",
+      "source_path": "crates/protocol-types/testdata/tower_vectors.json",
+      "bytes": 36456,
+      "sha256": "35599880d31788e8173cb83e6f9279a7f4766f7f25392c4cf23b81c5c6592dee"
     },
     {
       "path": "tests/address_v1.rs",
