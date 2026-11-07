@@ -22,6 +22,9 @@ import (
 	"dytallix.local/consensus/cometbft/internal/metricsfile"
 	"dytallix.local/consensus/cometbft/internal/pqcp2p"
 	"dytallix.local/consensus/cometbft/internal/startupdiag"
+	"dytallix.local/consensus/cometbft/internal/towerprune"
+	dbm "github.com/cometbft/cometbft-db"
+	abci "github.com/cometbft/cometbft/abci/types"
 	cfg "github.com/cometbft/cometbft/config"
 	"github.com/cometbft/cometbft/libs/log"
 	"github.com/cometbft/cometbft/light"
@@ -105,9 +108,40 @@ func metricsOption(config *cfg.Config, dir string, interval time.Duration) (node
 	return metricsfile.Provider(registry), write, timed, nil
 }
 
+// towerPruning checks the tower signature pruning flags: the window goes with
+// a mode other than off, and is positive.
+func towerPruning(mode string, window int64) (towerprune.Mode, error) {
+	parsed, err := towerprune.ParseMode(mode)
+	if err != nil {
+		return "", err
+	}
+	if (parsed == towerprune.ModeOff) != (window == 0) || window < 0 {
+		return "", errors.New("--tower-signature-window (positive) goes with a --tower-signature-pruning mode other than off")
+	}
+	return parsed, nil
+}
+
+// appQuery queries the application at its latest committed height and returns
+// the response's value; a non-zero code is an error.
+func appQuery(conn proxy.AppConnQuery) func(ctx context.Context, path string) ([]byte, error) {
+	return func(ctx context.Context, path string) ([]byte, error) {
+		response, err := conn.Query(ctx, &abci.RequestQuery{Path: path})
+		if err != nil {
+			return nil, err
+		}
+		if response.Code != 0 {
+			return nil, fmt.Errorf("query %s: code %d: %s", path, response.Code, response.Log)
+		}
+		return response.Value, nil
+	}
+}
+
+// towerPruneInterval is how often the tower pruner steps.
+const towerPruneInterval = 30 * time.Second
+
 func run() error {
 	if len(os.Args) < 2 || os.Args[1] != "start" {
-		return startupdiag.At(1, startupdiag.AsClass(startupdiag.Invalid, errors.New("usage: dytallix-pqc-engine start --home HOME --p2p-profile PROFILE [--binding FILE] [--candidate-staging] [--light-blocks DIR]... [--restore-snapshot DIR] [--snapshot-light-blocks DIR --snapshot-interval N --snapshot-keep K]")))
+		return startupdiag.At(1, startupdiag.AsClass(startupdiag.Invalid, errors.New("usage: dytallix-pqc-engine start --home HOME --p2p-profile PROFILE [--binding FILE] [--candidate-staging] [--light-blocks DIR]... [--restore-snapshot DIR] [--snapshot-light-blocks DIR --snapshot-interval N --snapshot-keep K] [--tower-signature-pruning MODE --tower-signature-window N]")))
 	}
 	flags := flag.NewFlagSet("start", flag.ContinueOnError)
 	home := flags.String("home", "", "existing private fixture home")
@@ -124,6 +158,8 @@ func run() error {
 	snapshotInterval := flags.Int64("snapshot-interval", 0, "the application's snapshot interval in blocks")
 	snapshotKeep := flags.Int("snapshot-keep", 0, "the number of snapshots the application keeps")
 	restoreSnapshot := flags.String("restore-snapshot", "", "restore this node, which holds no state, from an opened off-host copy")
+	towerSignaturePruning := flags.String("tower-signature-pruning", string(towerprune.ModeOff), "tower signature pruning: off, leaf_hashes or drop_commits")
+	towerSignatureWindow := flags.Int64("tower-signature-window", 0, "blocks below the certified height kept in full (with a pruning mode)")
 	if err := flags.Parse(os.Args[2:]); err != nil {
 		return startupdiag.At(1, startupdiag.AsClass(startupdiag.Invalid, err))
 	}
@@ -136,8 +172,11 @@ func run() error {
 	if (*snapshotLightBlocks != "") != (*snapshotInterval != 0) || (*snapshotLightBlocks != "") != (*snapshotKeep != 0) {
 		return startupdiag.At(1, startupdiag.AsClass(startupdiag.Invalid, errors.New("--snapshot-light-blocks, --snapshot-interval and --snapshot-keep go together")))
 	}
+	pruneMode, err := towerPruning(*towerSignaturePruning, *towerSignatureWindow)
+	if err != nil {
+		return startupdiag.At(1, startupdiag.AsClass(startupdiag.Invalid, err))
+	}
 	var runtime *enginepqc.Runtime
-	var err error
 	if *candidateStaging {
 		if enginepqc.ProductionBuild {
 			return startupdiag.At(1, startupdiag.AsClass(startupdiag.Invalid, errors.New("a production build has no candidate staging mode")))
@@ -217,6 +256,29 @@ func run() error {
 			return startupdiag.At(4, err)
 		}
 	}
+	// Tower signature pruning: blocks below the window are archived in their
+	// pruned form, durably, before the block store drops them. With pruning
+	// off nothing is opened.
+	var pruner *towerprune.Pruner
+	if pruneMode != towerprune.ModeOff {
+		archiveDB, err := dbm.NewDB("tower_archive", dbm.BackendType(runtime.Config.DBBackend), runtime.Config.DBDir())
+		if err != nil {
+			return startupdiag.At(4, err)
+		}
+		defer archiveDB.Close()
+		archive, err := towerprune.OpenArchive(archiveDB, pruneMode)
+		if err != nil {
+			return startupdiag.At(4, err)
+		}
+		pruner = &towerprune.Pruner{
+			Store:   engine.BlockStore(),
+			State:   engine.StateStore(),
+			Query:   appQuery(engine.ProxyApp().Query()),
+			Archive: archive,
+			Window:  *towerSignatureWindow,
+			Logger:  logger.With("module", "tower-pruner"),
+		}
+	}
 	summary := runtime.PublicSummary()
 	summary["event"] = "experimental_pqc_engine_ready"
 	summary["version"] = readyVersion
@@ -230,7 +292,25 @@ func run() error {
 	if snapshotWriter != nil {
 		go snapshotWriter.Run(ctx, time.Second, logger.With("module", "snapshot-light-blocks"))
 	}
+	pruned := make(chan struct{})
+	if pruner == nil {
+		close(pruned)
+	} else {
+		// The window must cover the evidence horizon the chain reports.
+		if err = pruner.CheckWindow(ctx); err != nil {
+			cancel()
+			_ = engine.Stop()
+			return startupdiag.At(6, startupdiag.AsClass(startupdiag.Invalid, err))
+		}
+		go func() {
+			defer close(pruned)
+			pruner.Run(ctx, towerPruneInterval)
+		}()
+	}
 	<-ctx.Done()
+	// Stopping the engine closes the block store, which the pruner must no
+	// longer be using.
+	<-pruned
 	return startupdiag.At(7, engine.Stop())
 }
 

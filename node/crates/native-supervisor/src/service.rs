@@ -568,6 +568,10 @@ fn engine_arguments(config: &NativeServiceConfig) -> Vec<OsString> {
             snapshots.keep.to_string().into(),
         ]);
     }
+    // Tower signature pruning; absent is the engine's default, off.
+    if let Some(pruning) = &config.tower_signature_pruning {
+        args.extend(pruning.args());
+    }
     args
 }
 
@@ -725,6 +729,28 @@ mod argument_tests {
         assert!(!strings(engine_arguments(&config))
             .iter()
             .any(|a| a.starts_with("--snapshot") || a == "--restore-snapshot"));
+    }
+    #[test]
+    fn passes_tower_flags_when_configured() {
+        for (mode, window) in [("leaf_hashes", "30"), ("drop_commits", "1000")] {
+            let mut config = config(Value::Null);
+            config.tower_signature_pruning = Some(
+                serde_json::from_value(json!({"mode":mode,"window_blocks":window.parse::<u64>().unwrap()}))
+                    .unwrap(),
+            );
+            let engine = strings(engine_arguments(&config));
+            assert!(engine.windows(2).any(|w| w == ["--tower-signature-pruning", mode]), "{engine:?}");
+            assert!(engine.windows(2).any(|w| w == ["--tower-signature-window", window]), "{engine:?}");
+            // The application and bridge take no tower flags.
+            assert!(!strings(application_arguments(&config)).iter().any(|a| a.starts_with("--tower")));
+            assert!(!strings(bridge_arguments(&config)).iter().any(|a| a.starts_with("--tower")));
+        }
+    }
+    #[test]
+    fn omits_tower_flags_by_default() {
+        let config = config(Value::Null);
+        assert!(config.tower_signature_pruning.is_none());
+        assert!(!strings(engine_arguments(&config)).iter().any(|a| a.starts_with("--tower")));
     }
     #[test]
     fn a_restore_passes_its_copy_to_the_engine() {

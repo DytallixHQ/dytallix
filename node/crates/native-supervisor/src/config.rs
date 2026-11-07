@@ -132,6 +132,11 @@ pub struct NativeServiceConfig {
     pub metrics: MetricsOutput,
     pub snapshots: Option<SnapshotOutput>,
     pub block_history: BlockHistory,
+    /// Tower signature pruning: the engine archives each block below the
+    /// window in its pruned form, then drops it from its block store. Absent
+    /// is off. It requires `block_history: archive`, so the application's
+    /// retain height never prunes blocks the engine has not archived.
+    pub tower_signature_pruning: Option<TowerSignaturePruning>,
     /// After a halt, the pinned restart authorization (restart v1, E04 gap
     /// 18). The preflight selects its target release; the application runs
     /// the halted block on it.
@@ -365,6 +370,44 @@ impl BlockHistory {
         match self {
             Self::Window => "window",
             Self::Archive => "archive",
+        }
+    }
+}
+
+/// The engine's tower signature pruning: its mode and how many blocks below
+/// the certified height keep their signatures. The engine checks the window
+/// against the chain's evidence horizon at start.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TowerSignaturePruning {
+    pub mode: TowerPruningMode,
+    pub window_blocks: u64,
+}
+impl TowerSignaturePruning {
+    /// The engine arguments.
+    pub fn args(&self) -> [std::ffi::OsString; 4] {
+        [
+            "--tower-signature-pruning".into(),
+            self.mode.arg().into(),
+            "--tower-signature-window".into(),
+            self.window_blocks.to_string().into(),
+        ]
+    }
+}
+
+/// What a pruned block keeps of its last commit: one leaf hash per
+/// signature, or nothing.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum TowerPruningMode {
+    LeafHashes,
+    DropCommits,
+}
+impl TowerPruningMode {
+    pub fn arg(self) -> &'static str {
+        match self {
+            Self::LeafHashes => "leaf_hashes",
+            Self::DropCommits => "drop_commits",
         }
     }
 }
@@ -1030,6 +1073,19 @@ impl NativeServiceConfig {
         self.validate_settings()
     }
     fn validate_settings(&self) -> Result<()> {
+        // With tower pruning on, the engine's pruner is the only thing that
+        // prunes its block store: a window history would let the
+        // application's retain height delete blocks before they are archived.
+        if let Some(pruning) = &self.tower_signature_pruning {
+            ensure!(
+                self.block_history == BlockHistory::Archive,
+                "tower signature pruning requires block_history archive"
+            );
+            ensure!(
+                pruning.window_blocks > 0 && pruning.window_blocks <= i64::MAX as u64,
+                "The tower signature window must be positive"
+            );
+        }
         // The status page comes with its head age (P01, 10 October 2026).
         ensure!(
             self.adapter_status_listen.is_some()
@@ -1850,6 +1906,37 @@ mod tests {
             assert!(config.validate_settings().is_err());
         }
         assert!(serde_json::from_value::<NodeRole>(serde_json::json!("observer")).is_err());
+    }
+    #[test]
+    fn refuses_tower_pruning_with_window_history() {
+        let pruning = |mode: &str, window: u64| -> TowerSignaturePruning {
+            serde_json::from_value(serde_json::json!({"mode":mode,"window_blocks":window})).unwrap()
+        };
+        for mode in [DEVELOPMENT_MODE, PRODUCTION_MODE] {
+            let mut config = service(mode);
+            assert_eq!(config.block_history, BlockHistory::Window);
+            config.tower_signature_pruning = Some(pruning("leaf_hashes", 30));
+            let error = config.validate_settings().unwrap_err().to_string();
+            assert_eq!(error, "tower signature pruning requires block_history archive");
+        }
+        let mut config = service(DEVELOPMENT_MODE);
+        config.block_history = BlockHistory::Archive;
+        for mode in ["leaf_hashes", "drop_commits"] {
+            config.tower_signature_pruning = Some(pruning(mode, 30));
+            config.validate_settings().unwrap();
+        }
+        config.tower_signature_pruning = Some(pruning("drop_commits", 0));
+        assert!(config.validate_settings().is_err(), "a zero window");
+        config.tower_signature_pruning = None;
+        config.validate_settings().unwrap();
+        // Off is the absent section; the section has no other spelling.
+        for bad in [
+            serde_json::json!({"mode":"off","window_blocks":30}),
+            serde_json::json!({"mode":"leaf_hashes"}),
+            serde_json::json!({"mode":"leaf_hashes","window_blocks":30,"extra":1}),
+        ] {
+            assert!(serde_json::from_value::<TowerSignaturePruning>(bad.clone()).is_err(), "{bad}");
+        }
     }
     /// An engine configuration, a genesis with one validator and a
     /// transport file.
