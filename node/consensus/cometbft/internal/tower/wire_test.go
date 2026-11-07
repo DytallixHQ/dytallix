@@ -209,7 +209,7 @@ func TestVerifyRejectsBadLengths(t *testing.T) {
 	}
 }
 
-// The package only decodes; these encoders exist so the tests can round trip.
+// Unchecked encoders, so the tests can also build malformed records.
 func encodeCertificate(c Certificate) []byte {
 	out := []byte{c.Version}
 	out = binary.BigEndian.AppendUint64(out, c.Epoch)
@@ -226,4 +226,53 @@ func encodeRotation(r Rotation) []byte {
 	out = append(out, r.NewKey...)
 	out = append(out, r.SignerKeyID[:]...)
 	return append(out, r.Signature...)
+}
+
+// EncodeCertificate is DecodeCertificate's inverse: the Rust certificate
+// vector round trips byte for byte, and a wrong-sized signature or an
+// unknown version is refused rather than encoded.
+func TestEncodeCertificateRoundTrip(t *testing.T) {
+	raw, err := os.ReadFile("../../../../crates/protocol-types/testdata/tower_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors []vector
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, v := range vectors {
+		encoded, err := hex.DecodeString(v.EncodedHex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(encoded) != CertificateBytes {
+			continue
+		}
+		found = true
+		c, err := DecodeCertificate(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		again, err := EncodeCertificate(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(again, encoded) {
+			t.Fatalf("%s: certificate does not round trip", v.Name)
+		}
+		short := c
+		short.Signature = c.Signature[:SignatureBytes-1]
+		if _, err := EncodeCertificate(short); err != ErrSignatureLength {
+			t.Fatalf("short signature: %v", err)
+		}
+		unknown := c
+		unknown.Version = 2
+		if _, err := EncodeCertificate(unknown); err != ErrVersion {
+			t.Fatalf("unknown version: %v", err)
+		}
+	}
+	if !found {
+		t.Fatal("no certificate vector")
+	}
 }

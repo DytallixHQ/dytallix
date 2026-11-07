@@ -188,6 +188,9 @@ TOOLING = [
     "consensus/cometbft/cmd/dytallix-comet-verify/main.go",
     "consensus/cometbft/cmd/dytallix-comet-verify/dynamic.go",
     "consensus/cometbft/cmd/dytallix-pqc-peer-probe/main.go",
+    # The tower end-to-end run's test committee key and certifier (test only).
+    "consensus/cometbft/internal/towertest/key.go",
+    "consensus/cometbft/internal/towertest/testsigner/main.go",
 ]
 
 # Checks that enforce the boundary in CI (see .github/workflows/mainnet.yml).

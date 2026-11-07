@@ -1,7 +1,8 @@
 // Package tower decodes and verifies Tower checkpoint certificates and committee
-// rotations. It mirrors crates/protocol-types/src/tower.rs byte for byte; the
-// shared vectors in crates/protocol-types/testdata/tower_vectors.json keep the
-// two implementations aligned.
+// rotations, and encodes certificates. It mirrors
+// crates/protocol-types/src/tower.rs byte for byte; the shared vectors in
+// crates/protocol-types/testdata/tower_vectors.json keep the two
+// implementations aligned.
 //
 // Encodings are fixed width, fields in declared order, integers u64 big-endian:
 //   - certificate (3,422 B): version u8, epoch, height, block_hash[32],
@@ -91,6 +92,25 @@ func DecodeCertificate(b []byte) (Certificate, error) {
 	copy(c.Digest[:], b[49:81])
 	copy(c.KeyID[:], b[81:113])
 	return c, nil
+}
+
+// EncodeCertificate is the fixed-length encoding DecodeCertificate reads. It
+// refuses an unknown version or a signature of the wrong length.
+func EncodeCertificate(c Certificate) ([]byte, error) {
+	if c.Version != version {
+		return nil, ErrVersion
+	}
+	if len(c.Signature) != SignatureBytes {
+		return nil, ErrSignatureLength
+	}
+	out := make([]byte, 0, CertificateBytes)
+	out = append(out, c.Version)
+	out = binary.BigEndian.AppendUint64(out, c.Epoch)
+	out = binary.BigEndian.AppendUint64(out, c.Height)
+	out = append(out, c.BlockHash[:]...)
+	out = append(out, c.Digest[:]...)
+	out = append(out, c.KeyID[:]...)
+	return append(out, c.Signature...), nil
 }
 
 // DecodeRotation decodes the exact fixed-length rotation encoding.

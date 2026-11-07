@@ -121,7 +121,7 @@
       "files": [
         {
           "path": "crates/runtime-crypto/src/lib.rs",
-          "sha256": "3d7235ec8f4bc8ce38497918dbc0f8f8d625ca449f7cdd993f4f0ad966e98ad8"
+          "sha256": "8fceb5c2640ab51506b5fb4f476c01f7511a844ce191d18962e085be6c8beef0"
         },
         {
           "path": "crates/runtime-crypto/src/dilithium_fips204.rs",
@@ -263,7 +263,7 @@
         },
         {
           "path": "consensus/cometbft/cmd/dytallix-pqc-engine/main.go",
-          "sha256": "fb7b61ce2c39b01851f6269da71b53a647ac97579f710a8f5520a499e64add5e"
+          "sha256": "971c51467c3714cb4cc0bf652a9260dab2aae7b2a33992c519b7bb001d3c2026"
         }
       ],
       "policy": "No negotiated fallback; --production remains blocked; the candidate profile runs only on reserved staging chains",
@@ -351,7 +351,7 @@
         },
         {
           "path": "crates/native-supervisor/src/config.rs",
-          "sha256": "e9190f8dd4be20099c9e6b03e614c86d367226a420300177f0fb0b8f5427916f"
+          "sha256": "70d45a98f4b8ee50890c8e15794750a1f4b2a269e99969144e658e763531b2e9"
         },
         {
           "path": "crates/release-runtime/src/ownership_security.rs",
@@ -378,7 +378,7 @@
         },
         {
           "path": "crates/native-supervisor/src/service.rs",
-          "sha256": "83e72819905b40df7959ac75dfc21c6e778036ba9260bbebb76f5a8720360b24"
+          "sha256": "ee952aa5750826aaa734939a6d0eb708fcee334772e62821bd388fccccdf16d7"
         }
       ],
       "policy": "Unix ABCI and Unix-socket RPC; HTTP/1 loopback adapter; no TLS",
@@ -403,7 +403,7 @@
     },
     {
       "path": "consensus/cometbft/cmd/dytallix-comet-fixture/main.go",
-      "sha256": "dfa0601bfc88055143f884d681a648ddbfa5ee66af6b27bb2957c6833877fbd0"
+      "sha256": "242a605d610eddecc4e48f4779873b9d4e76fd67a48da6aebd6b79d63cb27c29"
     },
     {
       "path": "consensus/cometbft/cmd/dytallix-comet-fixture/pqc_engine_fixture.go",
@@ -415,7 +415,7 @@
     },
     {
       "path": "consensus/cometbft/cmd/dytallix-comet-verify/main.go",
-      "sha256": "b14b8e7f82c367d200b0187c17064f9105cc616f2c5bcdd5ba07a6db4a747f69"
+      "sha256": "be25fdad6c4d8d0dead4152558c15c8ee6fcaff53457e9719a2317d7b12e9061"
     },
     {
       "path": "consensus/cometbft/cmd/dytallix-comet-verify/dynamic.go",
@@ -424,6 +424,14 @@
     {
       "path": "consensus/cometbft/cmd/dytallix-pqc-peer-probe/main.go",
       "sha256": "73e79d232e839d83845e7d90fb597fdb8b3008771385a6621fa5f33e9dc25585"
+    },
+    {
+      "path": "consensus/cometbft/internal/towertest/key.go",
+      "sha256": "d8c4d163540094df754139e9dd1ab9f61c3da162058164df394b1cf20609f00b"
+    },
+    {
+      "path": "consensus/cometbft/internal/towertest/testsigner/main.go",
+      "sha256": "91c2077297bbe3e8bf83763d399c011405b8822bfb61bfb7dde2cd206b85ef94"
     }
   ]
 }

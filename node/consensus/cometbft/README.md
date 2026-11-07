@@ -231,6 +231,14 @@ The lifecycle fixture uses a minimum self-bond of 10 uDGT, active-set capacity 8
 evidence limits of 3 blocks and 3 seconds, and processing margins of 1 block and
 1 second. These are synthetic test values, not production defaults.
 
+For test runs, `--evidence-max-age-blocks`, `--evidence-max-age-seconds`,
+`--processing-margin-blocks` and `--processing-margin-seconds` (all four,
+with `--lifecycle`) replace those limits, in the lifecycle section and the
+engine genesis alike. `--tower-epoch-length`, `--tower-key-seed-hex` and
+`--tower-max-key-age-epochs` add a `tower` section whose committee key is the
+test key `internal/towertest` derives from the seed. The tower end-to-end
+run (`scripts/run_tower_e2e.py`) uses both.
+
 The bridge bounds initialization to 64 positive ML-DSA-65 validators and rejects
 duplicate addresses or a total above the engine limit. The Rust configuration
 and runtime apply their own lower configured limits. FinalizeBlock can return

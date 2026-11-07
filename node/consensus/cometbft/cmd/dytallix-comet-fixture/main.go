@@ -51,6 +51,7 @@ type applicationConfig struct {
 	Validators     []appValidator   `json:"validators"`
 	Lifecycle      *lifecycleConfig `json:"lifecycle,omitempty"`
 	Penalty        *penaltyConfig   `json:"penalty,omitempty"`
+	Tower          *towerConfig     `json:"tower,omitempty"`
 }
 type nodeSummary struct {
 	Home   string `json:"home"`
@@ -107,6 +108,10 @@ func generateWithTransport(output, appFile, chainID, genesisTime string, basePor
 }
 
 func generateWithTransportIPs(output, appFile, chainID, genesisTime string, basePort int, operatorsFile string, penalty bool, profile string, peerIPs []string) ([]nodeSummary, error) {
+	return generateWithOptions(output, appFile, chainID, genesisTime, basePort, operatorsFile, penalty, profile, peerIPs, fixtureOptions{})
+}
+
+func generateWithOptions(output, appFile, chainID, genesisTime string, basePort int, operatorsFile string, penalty bool, profile string, peerIPs []string, options fixtureOptions) ([]nodeSummary, error) {
 	if err := checkTransportProfile(profile, false); err != nil {
 		return nil, err
 	}
@@ -182,6 +187,11 @@ func generateWithTransportIPs(output, appFile, chainID, genesisTime string, base
 	if operatorsFile != "" {
 		lifecycle, powers, err = fixtureLifecycle(operatorsFile, app, chainID)
 		if err != nil {
+			return nil, err
+		}
+	}
+	if options.Evidence != nil {
+		if err := options.Evidence.apply(lifecycle); err != nil {
 			return nil, err
 		}
 	}
@@ -304,7 +314,7 @@ func generateWithTransportIPs(output, appFile, chainID, genesisTime string, base
 		}
 	}
 	hash := sha256.Sum256(app)
-	application := applicationConfig{Profile: "cometbft-local-qualification", Engine: "cometbft-v0.40.0", ChainID: chainID, AppStateSHA256: hex.EncodeToString(hash[:]), GasPrice: 1, MaxTxBytes: appMaxTxBytes, MaxBlockBytes: 1048576, MaxTxs: 1000, Validators: appVals, Lifecycle: lifecycle}
+	application := applicationConfig{Profile: "cometbft-local-qualification", Engine: "cometbft-v0.40.0", ChainID: chainID, AppStateSHA256: hex.EncodeToString(hash[:]), GasPrice: 1, MaxTxBytes: appMaxTxBytes, MaxBlockBytes: 1048576, MaxTxs: 1000, Validators: appVals, Lifecycle: lifecycle, Tower: options.Tower}
 	if lifecycle != nil {
 		application.Profile = lifecycle.Profile
 	}
@@ -366,6 +376,13 @@ func run() error {
 	lifecycle := flag.Bool("lifecycle", false, "create six disposable nodes, with four initial validators")
 	penalty := flag.Bool("penalty", false, "enable synthetic duplicate-vote penalty qualification; requires --lifecycle")
 	operators := flag.String("operators", "", "JSON map from approved fixture validator IDs to funded operator accounts")
+	evidenceBlocks := flag.Int64("evidence-max-age-blocks", 0, "lifecycle evidence age in blocks (test runs; with the other three evidence flags)")
+	evidenceSeconds := flag.Int64("evidence-max-age-seconds", 0, "lifecycle evidence age in seconds")
+	marginBlocks := flag.Int64("processing-margin-blocks", 0, "lifecycle processing margin in blocks")
+	marginSeconds := flag.Int64("processing-margin-seconds", 0, "lifecycle processing margin in seconds")
+	towerEpoch := flag.Uint64("tower-epoch-length", 0, "add a tower section with this epoch length (test runs)")
+	towerSeed := flag.String("tower-key-seed-hex", "", "seed of the test committee key (internal/towertest), with --tower-epoch-length")
+	towerKeyAge := flag.Uint64("tower-max-key-age-epochs", 0, "tower key age bound, with --tower-epoch-length")
 	flag.Parse()
 	if err := checkTransportProfile(*p2pProfile, *production); err != nil {
 		return err
@@ -380,7 +397,18 @@ func run() error {
 	if *peerIPs != "" {
 		addresses = strings.Split(*peerIPs, ",")
 	}
-	nodes, err := generateWithTransportIPs(*output, *app, *chain, *genesisTime, *basePort, *operators, *penalty, *p2pProfile, addresses)
+	var options fixtureOptions
+	if *evidenceBlocks != 0 || *evidenceSeconds != 0 || *marginBlocks != 0 || *marginSeconds != 0 {
+		options.Evidence = &evidenceLimits{*evidenceBlocks, *evidenceSeconds, *marginBlocks, *marginSeconds}
+	}
+	if *towerEpoch != 0 || *towerSeed != "" || *towerKeyAge != 0 {
+		tower, err := fixtureTower(*towerEpoch, *towerSeed, *towerKeyAge)
+		if err != nil {
+			return err
+		}
+		options.Tower = tower
+	}
+	nodes, err := generateWithOptions(*output, *app, *chain, *genesisTime, *basePort, *operators, *penalty, *p2pProfile, addresses, options)
 	if err != nil {
 		return err
 	}
