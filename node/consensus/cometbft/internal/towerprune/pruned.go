@@ -193,8 +193,9 @@ func rootOfLeafHashes(leaves [][]byte) []byte {
 // DataHash and EvidenceHash, and, when LastCommit is present (leaf_hashes),
 // LastCommitHash. A nil LastCommit (drop_commits) skips the commit check, so
 // the header's LastCommitHash is then only as good as the chain of LastBlockIDs
-// the caller verifies. With no leaves, LastCommitHash must be empty (the first
-// height) or the empty root.
+// the caller verifies. An empty commit list verifies only for a chain's first
+// block (zero LastBlockID), whose LastCommitHash is then empty or the empty
+// root; any later block needs a non-empty list matching a non-empty hash.
 func (p *PrunedBlock) VerifyAgainstHeader() error {
 	if p == nil {
 		return errors.New("towerprune: nil pruned block")
@@ -234,9 +235,28 @@ func (p *PrunedBlock) VerifyAgainstHeader() error {
 	if p.LastCommit == nil {
 		return nil
 	}
+	lastBlockID, err := types.BlockIDFromProto(&header.LastBlockId)
+	if err != nil {
+		return fmt.Errorf("towerprune: header last block id: %w", err)
+	}
+	// Only a chain's first block has no previous block, and so no previous
+	// commit. CometBFT recognises it by the zero LastBlockID, which also covers
+	// an initial height above 1.
+	first := lastBlockID.IsZero()
 	root := LastCommitRoot(p.LastCommit)
-	if len(p.LastCommit) == 0 && len(header.LastCommitHash) == 0 {
-		return nil
+	if len(p.LastCommit) == 0 {
+		if !first {
+			return fmt.Errorf("towerprune: block %d follows block %X but has no last commit", p.Height, lastBlockID.Hash)
+		}
+		// The first block's header carries an empty hash (no commit) or the
+		// empty root (an empty commit).
+		if len(header.LastCommitHash) == 0 || bytes.Equal(root, header.LastCommitHash) {
+			return nil
+		}
+		return fmt.Errorf("towerprune: first block has no last commit, header has %X", header.LastCommitHash)
+	}
+	if len(header.LastCommitHash) == 0 {
+		return fmt.Errorf("towerprune: header of block %d has no last commit hash", p.Height)
 	}
 	if !bytes.Equal(root, header.LastCommitHash) {
 		return fmt.Errorf("towerprune: last commit root %X, header has %X", root, header.LastCommitHash)

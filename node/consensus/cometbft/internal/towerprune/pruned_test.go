@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	dbm "github.com/cometbft/cometbft-db"
 	"github.com/cometbft/cometbft/crypto/merkle"
 	"github.com/cometbft/cometbft/crypto/mldsa65"
 	"github.com/cometbft/cometbft/crypto/tmhash"
@@ -59,10 +60,19 @@ func txs(n int) []types.Tx {
 	return out
 }
 
+// withPrior gives b a non-zero LastBlockID, as any block after a chain's first has.
+func withPrior(b *types.Block) *types.Block {
+	b.LastBlockID = types.BlockID{
+		Hash:          tmhash.Sum([]byte("previous block")),
+		PartSetHeader: types.PartSetHeader{Total: 1, Hash: tmhash.Sum([]byte("previous parts"))},
+	}
+	return b
+}
+
 // blockAt builds block height h on top of a commit by n validators.
 func blockAt(t *testing.T, h int64, n int) *types.Block {
 	t.Helper()
-	return types.MakeBlock(h, txs(3), signedCommit(t, n, h-1), nil)
+	return withPrior(types.MakeBlock(h, txs(3), signedCommit(t, n, h-1), nil))
 }
 
 func commitLeaves(c *types.Commit) [][]byte {
@@ -165,7 +175,7 @@ func TestLastCommitRootMatchesMerkleForEverySmallSize(t *testing.T) {
 func TestAbsentSignatureKeepsItsLeaf(t *testing.T) {
 	c := signedCommit(t, 4, 6)
 	c.Signatures[2] = types.NewCommitSigAbsent()
-	b := types.MakeBlock(7, txs(1), c, nil)
+	b := withPrior(types.MakeBlock(7, txs(1), c, nil))
 	p := mustBuild(t, b, ModeLeafHashes)
 	if err := p.VerifyAgainstHeader(); err != nil {
 		t.Fatal(err)
@@ -343,5 +353,60 @@ func TestJSONRoundTripKeepsNilAndEmptyApart(t *testing.T) {
 	var bad PrunedCommitSig
 	if err := json.Unmarshal([]byte(`{"f":2,"a":"","t":0,"h":"AAAA"}`), &bad); err == nil {
 		t.Fatal("short leaf hash decoded")
+	}
+}
+
+// First blocks have a zero LastBlockID, at the chain's initial height whatever it is.
+func TestEmptyCommitAcceptedForFirstBlockAtInitialHeight(t *testing.T) {
+	for _, height := range []int64{1, 7} {
+		for name, commit := range map[string]*types.Commit{"nil": nil, "empty": {}} {
+			b := types.MakeBlock(height, txs(2), commit, nil)
+			if !b.LastBlockID.IsZero() {
+				t.Fatal("fixture first block has a last block id")
+			}
+			p := mustBuild(t, b, ModeLeafHashes)
+			if err := p.VerifyAgainstHeader(); err != nil {
+				t.Fatalf("height %d, %s commit: %v", height, name, err)
+			}
+			a := openArchive(t, dbm.NewMemDB(), ModeLeafHashes)
+			if err := a.Put(p); err != nil {
+				t.Fatalf("height %d, %s commit: %v", height, name, err)
+			}
+		}
+	}
+}
+
+// Above the first block an empty commit is not a commit.
+func TestEmptyCommitRejectedAboveFirstBlock(t *testing.T) {
+	for name, commit := range map[string]*types.Commit{"nil": nil, "empty": {}} {
+		b := withPrior(types.MakeBlock(5, txs(2), commit, nil))
+		b.LastCommitHash = nil
+		p := mustBuild(t, b, ModeLeafHashes)
+		if len(p.LastCommit) != 0 || p.LastCommit == nil || len(decodeHeader(t, p.HeaderProto).LastCommitHash) != 0 {
+			t.Fatalf("%s: fixture is not an empty list with an empty hash", name)
+		}
+		if err := p.VerifyAgainstHeader(); err == nil {
+			t.Fatalf("%s: empty commit and empty hash verified at height 5", name)
+		}
+		a := openArchive(t, dbm.NewMemDB(), ModeLeafHashes)
+		if err := a.Put(p); err == nil || a.ArchivedHeight() != 0 {
+			t.Fatalf("%s: Put took it: %v", name, err)
+		}
+		// The empty root does not rescue an empty list either.
+		b = withPrior(types.MakeBlock(5, txs(2), &types.Commit{}, nil))
+		if len(b.LastCommitHash) == 0 {
+			t.Fatal("empty commit has no hash")
+		}
+		if err := mustBuild(t, b, ModeLeafHashes).VerifyAgainstHeader(); err == nil {
+			t.Fatal("empty commit with the empty root verified at height 5")
+		}
+	}
+	// A real commit with an emptied hash does not verify either.
+	p := mustBuild(t, blockAt(t, 5, 2), ModeLeafHashes)
+	h := decodeHeader(t, p.HeaderProto)
+	h.LastCommitHash = nil
+	p.HeaderProto, _ = h.Marshal()
+	if err := p.VerifyAgainstHeader(); err == nil {
+		t.Fatal("empty hash verified over a non-empty commit")
 	}
 }
