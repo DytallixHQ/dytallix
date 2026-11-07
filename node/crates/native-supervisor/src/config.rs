@@ -1081,6 +1081,14 @@ impl NativeServiceConfig {
                 self.block_history == BlockHistory::Archive,
                 "tower signature pruning requires block_history archive"
             );
+            // Network state sync runs after the engine starts, so its start-up
+            // window check would read an application without its lifecycle
+            // state, find no evidence horizon and exit; restarted, the node
+            // would sync and exit again, never joining.
+            ensure!(
+                self.state_sync.is_none(),
+                "tower signature pruning cannot be enabled on a state-sync join; enable it after the first sync"
+            );
             ensure!(
                 pruning.window_blocks > 0 && pruning.window_blocks <= i64::MAX as u64,
                 "The tower signature window must be positive"
@@ -1936,6 +1944,32 @@ mod tests {
             serde_json::json!({"mode":"leaf_hashes","window_blocks":30,"extra":1}),
         ] {
             assert!(serde_json::from_value::<TowerSignaturePruning>(bad.clone()).is_err(), "{bad}");
+        }
+    }
+    #[test]
+    fn refuses_tower_pruning_with_state_sync() {
+        // The engine's state sync is on exactly when light block exports are
+        // configured (validate_engine), a production setting.
+        for mode in ["leaf_hashes", "drop_commits"] {
+            let mut config = service(PRODUCTION_MODE);
+            config.block_history = BlockHistory::Archive;
+            config.state_sync = Some(StateSyncInput { light_blocks: vec!["/lb".into()] });
+            config.tower_signature_pruning = Some(
+                serde_json::from_value(serde_json::json!({"mode":mode,"window_blocks":30})).unwrap(),
+            );
+            let error = config.validate_settings().unwrap_err().to_string();
+            assert_eq!(
+                error,
+                "tower signature pruning cannot be enabled on a state-sync join; enable it after the first sync"
+            );
+            // After the first sync the operator drops the exports, and pruning
+            // passes this check.
+            config.state_sync = None;
+            let error = config.validate_settings().map_err(|e| e.to_string()).err();
+            assert!(
+                error.as_deref().is_none_or(|e| !e.contains("tower signature pruning")),
+                "{error:?}"
+            );
         }
     }
     /// An engine configuration, a genesis with one validator and a

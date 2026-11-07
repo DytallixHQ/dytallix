@@ -296,7 +296,13 @@ func run() error {
 	if pruner == nil {
 		close(pruned)
 	} else {
-		// The window must cover the evidence horizon the chain reports.
+		// The window must cover the evidence horizon the chain reports. With
+		// no horizon (ruling R17) the engine exits. Network state sync runs in
+		// the background after Start, so on a state-sync join the application
+		// has no lifecycle state yet: this check would fail on every restart
+		// and the node would never sync. The supervisor therefore refuses
+		// tower pruning together with state sync; it is enabled after the
+		// first sync. A local --restore-snapshot completes inside Start.
 		if err = pruner.CheckWindow(ctx); err != nil {
 			cancel()
 			_ = engine.Stop()
