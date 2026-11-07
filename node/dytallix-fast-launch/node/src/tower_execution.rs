@@ -12,24 +12,30 @@
 //! Certificate: `TOWER_INACTIVE`, `TOWER_VERSION`, `TOWER_HEIGHT`,
 //! `TOWER_EPOCH_STALE`, `TOWER_BLOCK_HASH`, `TOWER_KEY`, `TOWER_KEY_EXPIRED`,
 //! `TOWER_FROZEN`, `TOWER_SIGNATURE`. Rotation: `TOWER_INACTIVE`,
-//! `TOWER_VERSION`, `TOWER_KEY`, `TOWER_ROTATION_EPOCH`, `TOWER_FROZEN`,
-//! `TOWER_SIGNATURE`. Conflict: `TOWER_INACTIVE`, `TOWER_NOT_A_CONFLICT`.
+//! `TOWER_VERSION`, `TOWER_KEY`, `TOWER_ROTATION_KEY_REUSED`,
+//! `TOWER_ROTATION_EPOCH`, `TOWER_FROZEN`, `TOWER_SIGNATURE`. Conflict:
+//! `TOWER_INACTIVE`, `TOWER_NOT_A_CONFLICT`.
+//!
+//! Every committee key has a span, the epochs it certifies (Ruling R12). A
+//! rotation opens the new key's span; the certificate that promotes it closes
+//! the outgoing key's. A conflict is provable only for an epoch inside its
+//! signer's span.
 //!
 //! Each ML-DSA verification counts one signature check against the shared
 //! block meter when the chain has one, immediately before it runs. Going over
 //! the block's budget refuses the block, as it does for ordinary and recovery
 //! work; the proposal builders leave out a tower transaction that would.
 //!
-//! Before a chain's first block is prepared, its status and key are not yet
-//! stored. A tower section then reads them as the initial values
-//! `record_checkpoint` will write, so CheckTx and the proposal builders reach
+//! Before a chain's first block is prepared, its status, key and the initial
+//! key's span are not yet stored. A tower section then reads them as the
+//! initial values `record_checkpoint` will write, so CheckTx and the proposal builders reach
 //! the verdict block execution does.
 use crate::ordinary_meter::SharedBlockMeter;
 use crate::runtime::governance_store::Rule;
 use crate::settlement::Settlement;
 use crate::tower_state::{
-    certificate_key, key_for_epoch, rotation_key, stage, stage_key_record, stage_status,
-    CommitteeKeyRecord, TowerConfig, TowerStatus, TowerView,
+    certificate_key, close_span, key_for_epoch, open_span, rotation_key, stage, stage_key_record,
+    stage_status, CommitteeKeyRecord, TowerConfig, TowerStatus, TowerView,
 };
 use anyhow::Context;
 use dytallix_protocol_types::tower::{
@@ -51,6 +57,7 @@ pub const TOWER_FROZEN: &str = "TOWER_FROZEN";
 pub const TOWER_SIGNATURE: &str = "TOWER_SIGNATURE";
 pub const TOWER_ROTATION_EPOCH: &str = "TOWER_ROTATION_EPOCH";
 pub const TOWER_NOT_A_CONFLICT: &str = "TOWER_NOT_A_CONFLICT";
+pub const TOWER_ROTATION_KEY_REUSED: &str = "TOWER_ROTATION_KEY_REUSED";
 
 /// The only wire version a tower transaction is admitted at.
 const VERSION: u8 = 1;
@@ -243,14 +250,28 @@ fn admit_rotation(
     if r.signer_key_id != key_id(&keys.current) {
         refuse!(TOWER_KEY);
     }
+    // Ruling R11: a key is used once. The current and pending keys, and every
+    // key that has had a span, are refused.
+    let new_id = key_id(&r.new_key);
+    if r.new_key == keys.current
+        || keys.pending.as_ref().is_some_and(|(k, _)| *k == r.new_key)
+        || view.span_or_initial(config, &new_id)?.is_some()
+    {
+        refuse!(TOWER_ROTATION_KEY_REUSED);
+    }
     // Ruling R1: never at or before an epoch already certified or the current
-    // key's first epoch, and one pending key at a time.
+    // key's first epoch, and one pending key at a time. Ruling R11: no later
+    // than the current key's last epoch plus one, so a rotation cannot defer
+    // the key's expiry.
     let status = status_or_initial(view)?;
     let floor = status
         .last_certified_epoch
         .unwrap_or(0)
         .max(keys.current_effective_epoch);
-    if r.effective_epoch <= floor || keys.pending.is_some() {
+    let ceiling = keys
+        .current_effective_epoch
+        .saturating_add(config.max_key_age_epochs);
+    if r.effective_epoch <= floor || r.effective_epoch > ceiling || keys.pending.is_some() {
         refuse!(TOWER_ROTATION_EPOCH);
     }
     if status.frozen {
@@ -277,16 +298,26 @@ fn admit_conflict(
     {
         refuse!(TOWER_NOT_A_CONFLICT);
     }
-    // Ruling R10: the current key, the pending key, or a key a rotation
-    // introduced; nothing else.
+    // Ruling R12: the signer's span decides. The epoch must be one the key
+    // certified or could certify.
+    if !view
+        .span_or_initial(config, &first.key_id)?
+        .is_some_and(|span| span.covers(first.epoch))
+    {
+        refuse!(TOWER_NOT_A_CONFLICT);
+    }
+    // The key's bytes: the current or pending key, a rotation's new key, or
+    // the configured initial key once it has been rotated away.
     let keys = keys_or_initial(view, config)?;
+    let initial = config.initial_key()?;
     let key = if key_id(&keys.current) == first.key_id {
         Some(keys.current)
     } else if let Some((pending, _)) = keys.pending.filter(|(k, _)| key_id(k) == first.key_id) {
         Some(pending)
+    } else if let Some(rotation) = view.rotation(&first.key_id)? {
+        Some(rotation.new_key)
     } else {
-        view.rotation(&first.key_id)?
-            .map(|rotation| rotation.new_key)
+        (key_id(&initial) == first.key_id).then_some(initial)
     };
     let Some(key) = key else {
         refuse!(TOWER_NOT_A_CONFLICT);
@@ -308,6 +339,11 @@ pub(crate) fn apply(
     tx: &TowerTx,
 ) -> anyhow::Result<()> {
     let mut status = status_or_initial(view)?;
+    // Before block 1, stage the initial key's span with the initial records,
+    // as `record_checkpoint` will.
+    if view.key_record()?.is_none() {
+        open_span(staged, &key_id(&config.initial_key()?), 0)?;
+    }
     let mut keys = keys_or_initial(view, config)?;
     match tx {
         TowerTx::Certificate(c) => {
@@ -317,6 +353,7 @@ pub(crate) fn apply(
             // The first certificate the pending key signs makes it current.
             if let Some((pending, from)) = keys.pending.take() {
                 if c.epoch >= from {
+                    close_span(staged, config, &key_id(&keys.current), from)?;
                     keys.current = pending;
                     keys.current_effective_epoch = from;
                 } else {
@@ -325,7 +362,9 @@ pub(crate) fn apply(
             }
         }
         TowerTx::Rotation(r) => {
-            stage(staged, &rotation_key(&key_id(&r.new_key)), r.encode());
+            let new_id = key_id(&r.new_key);
+            stage(staged, &rotation_key(&new_id), r.encode());
+            open_span(staged, &new_id, r.effective_epoch)?;
             keys.pending = Some((r.new_key.clone(), r.effective_epoch));
         }
         TowerTx::Conflict(_) => status.frozen = true,

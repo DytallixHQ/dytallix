@@ -272,7 +272,8 @@ fn staged_entries_become_block_writes_without_collisions() {
             .keys()
             .filter(|key| key.starts_with(PREFIX.as_bytes()))
             .count(),
-        3
+        // Status, key, the initial key's span (Ruling R12) and checkpoint.
+        4
     );
     // A tower entry that collides with a lifecycle write is refused.
     staged

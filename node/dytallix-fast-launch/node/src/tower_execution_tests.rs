@@ -12,11 +12,11 @@ use crate::crypto::{ActivePQC, PQC};
 use crate::tower_execution::{
     admit, decode_tower, TowerTx, TOWER_BLOCK_HASH, TOWER_EPOCH_STALE, TOWER_FROZEN, TOWER_HEIGHT,
     TOWER_INACTIVE, TOWER_KEY, TOWER_KEY_EXPIRED, TOWER_NOT_A_CONFLICT, TOWER_ROTATION_EPOCH,
-    TOWER_SIGNATURE, TOWER_VERSION,
+    TOWER_ROTATION_KEY_REUSED, TOWER_SIGNATURE, TOWER_VERSION,
 };
 use crate::tower_state::{
-    certificate_key, checkpoint_key, rotation_key, stage, CommitteeKeyRecord, TowerConfig,
-    TowerStatus, TowerView,
+    certificate_key, checkpoint_key, rotation_key, span_key, stage, CommitteeKeyRecord, KeySpan,
+    TowerConfig, TowerStatus, TowerView,
 };
 use dytallix_protocol_types::ordinary::Action;
 use dytallix_protocol_types::tower::{
@@ -86,6 +86,8 @@ struct Fixture {
     committee: Committee,
     /// The key a rotation introduces (seed 8).
     next: Committee,
+    /// A third key, never introduced unless a test rotates to it (seed 9).
+    third: Committee,
 }
 impl Fixture {
     /// A chain of `kind` with a tower section whose keys certify
@@ -167,6 +169,7 @@ impl Fixture {
             accounts,
             committee: Committee::seeded(7),
             next: Committee::seeded(8),
+            third: Committee::seeded(9),
         }
     }
     fn initialized(&self, path: &std::path::Path) -> ConsensusApplication {
@@ -192,15 +195,7 @@ impl Fixture {
     }
     /// The rotation to `next` from `effective_epoch`, signed by `signer`.
     fn rotation_by(&self, signer: &Committee, effective_epoch: u64) -> CommitteeRotation {
-        let mut rotation = CommitteeRotation {
-            version: 1,
-            effective_epoch,
-            new_key: self.next.public.clone(),
-            signer_key_id: signer.id(),
-            signature: Vec::new(),
-        };
-        rotation.signature = signer.sign(&rotation.message(CHAIN).unwrap());
-        rotation
+        rotation_to(signer, &self.next.public, effective_epoch)
     }
     fn rotation(&self, effective_epoch: u64) -> CommitteeRotation {
         self.rotation_by(&self.committee, effective_epoch)
@@ -225,6 +220,19 @@ impl Fixture {
             ahead,
         )
     }
+}
+
+/// The rotation to `new_key` from `effective_epoch`, signed by `signer`.
+fn rotation_to(signer: &Committee, new_key: &[u8], effective_epoch: u64) -> CommitteeRotation {
+    let mut rotation = CommitteeRotation {
+        version: 1,
+        effective_epoch,
+        new_key: new_key.to_vec(),
+        signer_key_id: signer.id(),
+        signature: Vec::new(),
+    };
+    rotation.signature = signer.sign(&rotation.message(CHAIN).unwrap());
+    rotation
 }
 
 fn signed_certificate(
@@ -524,7 +532,8 @@ fn rejects_tower_rotation_epoch() {
         rejected(&verdict(app, &rot(f.rotation(1))), TOWER_ROTATION_EPOCH);
         accepted(&commit(app, vec![rot(f.rotation(3))])[0]);
         // A key is already pending.
-        rejected(&verdict(app, &rot(f.rotation(4))), TOWER_ROTATION_EPOCH);
+        let another = rotation_to(&f.committee, &f.third.public, 4);
+        rejected(&verdict(app, &rot(another)), TOWER_ROTATION_EPOCH);
     });
 }
 
@@ -948,4 +957,212 @@ fn transport_decodes_each_kind_and_refuses_malformed_envelopes() {
     }))
     .unwrap();
     assert!(wire(&f.config, &noncanonical).is_err());
+}
+
+// Fix round 1: key reuse, rotation bounds and key spans (Rulings R11, R12).
+
+fn span(app: &ConsensusApplication, key: &Committee) -> Option<KeySpan> {
+    TowerView::committed(&app.storage).span(&key.id()).unwrap()
+}
+
+/// Rotate to `next` from epoch 2, certify epoch 1 with the initial key, then
+/// certify epoch 2 with `next`, which promotes it. The chain ends at 22.
+fn rotate_and_promote(f: &Fixture, app: &mut ConsensusApplication) {
+    accepted(&commit(app, vec![rot(f.rotation(2))])[0]);
+    accepted(&commit(app, vec![cert(f.certificate(1))])[0]);
+    advance(app, 21);
+    accepted(&commit(app, vec![cert(f.certificate_by(&f.next, 2, 2))])[0]);
+    assert_eq!(key_record(app).current, f.next.public);
+}
+
+#[test]
+fn rejects_rotation_to_current_key() {
+    each_kind(4, 11, |f, app| {
+        let to_self = rotation_to(&f.committee, &f.committee.public, 2);
+        rejected(&verdict(app, &rot(to_self)), TOWER_ROTATION_KEY_REUSED);
+    });
+    // Also before block 1, when the key is read from the configuration.
+    for kind in KINDS {
+        let f = Fixture::new(kind, 4);
+        let dir = tempfile::tempdir().unwrap();
+        let app = f.chain(&dir, 0);
+        let to_self = rotation_to(&f.committee, &f.committee.public, 2);
+        rejected(&verdict(&app, &rot(to_self)), TOWER_ROTATION_KEY_REUSED);
+    }
+}
+
+#[test]
+fn rejects_rotation_to_pending_key() {
+    each_kind(4, 11, |f, app| {
+        accepted(&commit(app, vec![rot(f.rotation(2))])[0]);
+        // Reuse is checked before the pending-key rule.
+        rejected(
+            &verdict(app, &rot(f.rotation(3))),
+            TOWER_ROTATION_KEY_REUSED,
+        );
+    });
+}
+
+#[test]
+fn rejects_rotation_to_a_retired_key() {
+    each_kind(4, 11, |f, app| {
+        rotate_and_promote(f, app);
+        // The initial key is retired; rotating back to it is refused.
+        let back = rotation_to(&f.next, &f.committee.public, 3);
+        rejected(&verdict(app, &rot(back)), TOWER_ROTATION_KEY_REUSED);
+        accepted(&verdict(
+            app,
+            &rot(rotation_to(&f.next, &f.third.public, 3)),
+        ));
+    });
+}
+
+#[test]
+fn rejects_rotation_beyond_current_key_expiry() {
+    // The current key certifies epochs 0..4; a rotation may take effect at 4
+    // at the latest.
+    each_kind(4, 11, |f, app| {
+        rejected(&verdict(app, &rot(f.rotation(5))), TOWER_ROTATION_EPOCH);
+        rejected(
+            &verdict(app, &rot(f.rotation(u64::MAX))),
+            TOWER_ROTATION_EPOCH,
+        );
+        accepted(&verdict(app, &rot(f.rotation(4))));
+    });
+}
+
+#[test]
+fn conflict_by_genesis_key_after_rotation_is_provable() {
+    each_kind(4, 11, |f, app| {
+        rotate_and_promote(f, app);
+        // The initial key certified epochs 0 and 1; its bytes now come from
+        // the configuration.
+        assert_eq!(
+            span(app, &f.committee),
+            Some(KeySpan {
+                schema: 1,
+                effective_epoch: 0,
+                until_epoch: Some(2),
+            })
+        );
+        accepted(&verdict(app, &conflict(f.conflict(1))));
+        accepted(&commit(app, vec![conflict(f.conflict(1))])[0]);
+        assert!(status(app).frozen);
+        history_ok(app);
+    });
+}
+
+#[test]
+fn conflict_by_retired_key_outside_its_window_rejected() {
+    each_kind(4, 11, |f, app| {
+        rotate_and_promote(f, app);
+        // Epoch 2 belongs to the new key.
+        let late = CertificateConflict {
+            first: signed_certificate(&f.committee, 2, 20, [1; 32], 2),
+            second: signed_certificate(&f.committee, 2, 20, [9; 32], 2),
+        };
+        rejected(&verdict(app, &conflict(late)), TOWER_NOT_A_CONFLICT);
+        // And epoch 1 was before the new key's span.
+        let early = CertificateConflict {
+            first: signed_certificate(&f.next, 1, 10, [1; 32], 2),
+            second: signed_certificate(&f.next, 1, 10, [9; 32], 2),
+        };
+        rejected(&verdict(app, &conflict(early)), TOWER_NOT_A_CONFLICT);
+        let inside = CertificateConflict {
+            first: signed_certificate(&f.next, 2, 20, [1; 32], 2),
+            second: signed_certificate(&f.next, 2, 20, [9; 32], 2),
+        };
+        accepted(&verdict(app, &conflict(inside)));
+    });
+}
+
+#[test]
+fn span_written_and_closed_on_promotion() {
+    each_kind(4, 0, |f, app| {
+        assert_eq!(span(app, &f.committee), None);
+        // Block 1 initialises the tower and the initial key's span.
+        advance(app, 11);
+        assert_eq!(span(app, &f.committee), Some(KeySpan::open(0)));
+        assert_eq!(span(app, &f.next), None);
+        accepted(&commit(app, vec![rot(f.rotation(2))])[0]);
+        assert_eq!(span(app, &f.next), Some(KeySpan::open(2)));
+        assert_eq!(span(app, &f.committee), Some(KeySpan::open(0)));
+        // Certifying epoch 1 with the initial key does not promote.
+        accepted(&commit(app, vec![cert(f.certificate(1))])[0]);
+        assert_eq!(span(app, &f.committee), Some(KeySpan::open(0)));
+        advance(app, 21);
+        accepted(&commit(app, vec![cert(f.certificate_by(&f.next, 2, 2))])[0]);
+        assert_eq!(span(app, &f.committee).unwrap().until_epoch, Some(2));
+        assert_eq!(span(app, &f.next), Some(KeySpan::open(2)));
+        assert!(app
+            .storage
+            .db
+            .get(span_key(&f.next.id()))
+            .unwrap()
+            .is_some());
+        history_ok(app);
+    });
+}
+
+/// A conflict and a rotation in one proposal before block 1: the builder
+/// stages the initial span with the initial records, as block 1 will.
+#[test]
+fn spans_before_block_1_agree_with_execution() {
+    for kind in KINDS {
+        let f = Fixture::new(kind, 4);
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = f.chain(&dir, 0);
+        accepted(&verdict(&app, &conflict(f.conflict(1))));
+        let txs = vec![rot(f.rotation(2)), conflict(f.conflict(1))];
+        assert_eq!(proposed(&app, txs.clone()), txs);
+        let results = commit(&mut app, txs);
+        accepted(&results[0]);
+        accepted(&results[1]);
+    }
+}
+
+#[test]
+fn history_check_accepts_span_records() {
+    each_kind(4, 11, |f, app| {
+        rotate_and_promote(f, app);
+        history_ok(app);
+        let tower = f.config.tower.as_ref().unwrap();
+        for key in [&f.committee, &f.next] {
+            let raw = app.storage.db.get(span_key(&key.id())).unwrap().unwrap();
+            assert_eq!(
+                crate::tower_state::check_entry(tower, span_key(&key.id()).as_bytes(), &raw)
+                    .unwrap(),
+                crate::tower_state::Entry::Span
+            );
+        }
+    });
+}
+
+#[test]
+fn history_check_refuses_a_malformed_span() {
+    let f = Fixture::new(Kind::Plain, 4);
+    let tower = f.config.tower.as_ref().unwrap();
+    let key = span_key(&f.committee.id());
+    let values: [&[u8]; 4] = [
+        b"{}",
+        br#"{"schema":2,"effective_epoch":0,"until_epoch":null}"#,
+        br#"{"schema":1,"effective_epoch":3,"until_epoch":2}"#,
+        br#"{"schema":1, "effective_epoch":0,"until_epoch":null}"#,
+    ];
+    for value in values {
+        assert!(crate::tower_state::check_entry(tower, key.as_bytes(), value).is_err());
+    }
+    let upper = format!("consensus:tower:v1:span:{}", "AB".repeat(32));
+    let good = KeySpan::open(0).encode().unwrap();
+    assert!(crate::tower_state::check_entry(tower, upper.as_bytes(), &good).is_err());
+    // Through the complete history check of a committed chain.
+    let dir = tempfile::tempdir().unwrap();
+    let app = f.chain(&dir, 2);
+    history_ok(&app);
+    app.storage.db.put(&key, b"{}").unwrap();
+    let error = verify_recovery_with(&HistoryRead::new(&app.storage))
+        .err()
+        .map(|e| format!("{e:#}"))
+        .unwrap_or_default();
+    assert!(error.contains("Tower span"), "{error}");
 }

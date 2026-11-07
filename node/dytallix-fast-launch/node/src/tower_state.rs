@@ -19,7 +19,9 @@
 use crate::settlement::Settlement;
 use crate::storage::state::Storage;
 use anyhow::{ensure, Context, Result};
-use dytallix_protocol_types::tower::{CheckpointCertificate, CommitteeRotation, PUBLIC_KEY_BYTES};
+use dytallix_protocol_types::tower::{
+    key_id, CheckpointCertificate, CommitteeRotation, PUBLIC_KEY_BYTES,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -42,6 +44,11 @@ pub fn certificate_key(epoch: u64) -> String {
 /// The rotation that introduced the key with this id.
 pub fn rotation_key(key_id: &[u8; 32]) -> String {
     format!("consensus:tower:v1:rotation:{}", hex::encode(key_id))
+}
+
+/// The epochs the key with this id may certify (Ruling R12).
+pub fn span_key(key_id: &[u8; 32]) -> String {
+    format!("consensus:tower:v1:span:{}", hex::encode(key_id))
 }
 
 /// The `tower` section of the consensus configuration.
@@ -216,6 +223,50 @@ impl CommitteeKeyRecord {
     }
 }
 
+/// The epochs a committee key certifies: from `effective_epoch`, until
+/// (excluding) `until_epoch` once another key has replaced it. A conflict is
+/// provable only for an epoch inside its signer's span.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeySpan {
+    pub schema: u8,
+    pub effective_epoch: u64,
+    pub until_epoch: Option<u64>,
+}
+
+impl KeySpan {
+    /// An open span from `effective_epoch`.
+    pub fn open(effective_epoch: u64) -> Self {
+        Self {
+            schema: SCHEMA,
+            effective_epoch,
+            until_epoch: None,
+        }
+    }
+    /// Whether the key may have certified `epoch`.
+    pub fn covers(&self, epoch: u64) -> bool {
+        self.effective_epoch <= epoch && self.until_epoch.is_none_or(|until| epoch < until)
+    }
+    pub fn validate(&self) -> Result<()> {
+        ensure!(self.schema == SCHEMA, "Tower span schema");
+        ensure!(
+            self.until_epoch
+                .is_none_or(|until| until >= self.effective_epoch),
+            "Tower span ends before it starts"
+        );
+        Ok(())
+    }
+    pub fn encode(&self) -> Result<Vec<u8>> {
+        self.validate()?;
+        Ok(serde_json::to_vec(self)?)
+    }
+    pub fn decode(bytes: &[u8]) -> Result<Self> {
+        let record: Self = decode_canonical(bytes)?;
+        record.validate()?;
+        Ok(record)
+    }
+}
+
 /// The key that certifies `epoch`: the pending key from its first epoch on,
 /// else the current key.
 pub fn key_for_epoch(rec: &CommitteeKeyRecord, epoch: u64) -> &[u8] {
@@ -251,6 +302,7 @@ pub enum Entry {
     Checkpoint { height: u64, hash: [u8; 32] },
     Certificate,
     Rotation,
+    Span,
 }
 
 /// The number in a key suffix, in the one form the key functions write:
@@ -261,8 +313,16 @@ fn padded_number(suffix: &str) -> Option<u64> {
         .flatten()
 }
 
+/// 64 lower-case hex digits, the form `rotation_key` and `span_key` write.
+fn is_key_id_hex(id: &str) -> bool {
+    id.len() == 64
+        && id
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+}
+
 /// Check one stored entry of the namespace on its own: the key must be one
-/// of the five shapes this module writes, and the value must decode as that
+/// of the six shapes this module writes, and the value must decode as that
 /// shape's record. A checkpoint's height must be a positive multiple of the
 /// epoch length; the caller checks it against the head and the block's hash.
 /// Anything else is refused.
@@ -293,15 +353,14 @@ pub fn check_entry(config: &TowerConfig, key: &[u8], value: &[u8]) -> Result<Ent
         return Ok(Entry::Certificate);
     }
     if let Some(id) = suffix.strip_prefix("v1:rotation:") {
-        ensure!(
-            id.len() == 64
-                && id
-                    .bytes()
-                    .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c)),
-            "Tower rotation key is malformed"
-        );
+        ensure!(is_key_id_hex(id), "Tower rotation key is malformed");
         decode_rotation(value).context("Tower rotation record")?;
         return Ok(Entry::Rotation);
+    }
+    if let Some(id) = suffix.strip_prefix("v1:span:") {
+        ensure!(is_key_id_hex(id), "Tower span key is malformed");
+        KeySpan::decode(value).context("Tower span record")?;
+        return Ok(Entry::Span);
     }
     anyhow::bail!("Unknown tower record")
 }
@@ -364,6 +423,23 @@ impl<'a> TowerView<'a> {
             .map(|raw| decode_rotation(&raw))
             .transpose()
     }
+    pub fn span(&self, key_id: &[u8; 32]) -> Result<Option<KeySpan>> {
+        self.get(&span_key(key_id))?
+            .map(|raw| KeySpan::decode(&raw))
+            .transpose()
+    }
+    /// The span of the key with this id. Before the first block initialises
+    /// the tower, the configured initial key's span reads as open from epoch
+    /// 0, as `record_checkpoint` will write it (Ruling R9).
+    pub fn span_or_initial(&self, config: &TowerConfig, id: &[u8; 32]) -> Result<Option<KeySpan>> {
+        if let Some(span) = self.span(id)? {
+            return Ok(Some(span));
+        }
+        Ok(
+            (self.key_record()?.is_none() && key_id(&config.initial_key()?) == *id)
+                .then(|| KeySpan::open(0)),
+        )
+    }
 }
 
 /// Stage one tower entry in the block being prepared.
@@ -378,10 +454,42 @@ pub(crate) fn stage_key_record(staged: &mut Settlement, record: &CommitteeKeyRec
     stage(staged, KEY_KEY, record.encode()?);
     Ok(())
 }
+/// Open the span of a key that certifies from `effective_epoch`: the initial
+/// key, a rotation's new key, or (Task 5) a re-anchored key.
+pub(crate) fn open_span(
+    staged: &mut Settlement,
+    key_id: &[u8; 32],
+    effective_epoch: u64,
+) -> Result<()> {
+    stage(
+        staged,
+        &span_key(key_id),
+        KeySpan::open(effective_epoch).encode()?,
+    );
+    Ok(())
+}
+/// Close the open span of the key with this id: it certifies no epoch from
+/// `until_epoch` on, when the key replacing it takes effect.
+pub(crate) fn close_span(
+    staged: &mut Settlement,
+    config: &TowerConfig,
+    key_id: &[u8; 32],
+    until_epoch: u64,
+) -> Result<()> {
+    let storage = staged.storage.clone();
+    let mut span = TowerView::new(&storage, staged)
+        .span_or_initial(config, key_id)?
+        .context("Tower key has no span to close")?;
+    ensure!(span.until_epoch.is_none(), "Tower key span already closed");
+    span.until_epoch = Some(until_epoch);
+    stage(staged, &span_key(key_id), span.encode()?);
+    Ok(())
+}
 
 /// Record block `height` for a chain with a tower section: initialise the
-/// status and the committee key from the configuration if neither is stored
-/// or staged, and, at a multiple of the epoch length, the block's hash.
+/// status and the committee key (with its span) from the configuration if
+/// they are not stored or staged, and, at a multiple of the epoch length, the
+/// block's hash.
 /// Called once per block, with the block's own hash.
 pub(crate) fn record_checkpoint(
     staged: &mut Settlement,
@@ -409,6 +517,7 @@ pub(crate) fn record_checkpoint(
     }
     if let Some(key) = key {
         stage_key_record(staged, &key)?;
+        open_span(staged, &key_id(&key.current), key.current_effective_epoch)?;
     }
     if checkpoint {
         stage(staged, &checkpoint_key(height), hash.to_vec());
