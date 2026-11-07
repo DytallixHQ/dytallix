@@ -6137,6 +6137,7 @@ impl ConsensusApplication {
                 &mut state,
                 &recovery.book,
                 candidate,
+                self.config.tower.as_ref(),
                 height,
             )?;
         }
@@ -6421,6 +6422,7 @@ impl ConsensusApplication {
                 ordinary.as_mut().context("Governance requires ordinary state")?,
                 &recovery.as_ref().context("Governance requires recovery state")?.book,
                 candidate,
+                self.config.tower.as_ref(),
                 input.height,
             )?;
         }

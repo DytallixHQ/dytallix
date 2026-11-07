@@ -14,7 +14,10 @@ const DGT_SUPPLY: u128 = dytallix_protocol_types::units::DGT_TOTAL_BASE_UNITS;
 /// POST MAINNET.
 pub const CLASS_PARAMETER_CHANGE: u16 = 1;
 pub const CLASS_VALIDATOR_REGISTRY: u16 = 2;
-pub const IMPLEMENTED_CLASSES: [u16; 2] = [CLASS_PARAMETER_CHANGE, CLASS_VALIDATOR_REGISTRY];
+/// Re-anchor of the checkpoint tower's committee key (Towers plan 1).
+pub const CLASS_COMMITTEE: u16 = 3;
+pub const IMPLEMENTED_CLASSES: [u16; 3] =
+    [CLASS_PARAMETER_CHANGE, CLASS_VALIDATOR_REGISTRY, CLASS_COMMITTEE];
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -404,7 +407,7 @@ pub(crate) mod tests {
         assert!(none.validate_for_activation().is_err());
         let mut unknown = config;
         unknown.action_classes.push(ActionClassLimit {
-            class: 3,
+            class: 4,
             max_data_bytes: 1,
             approval_digest: [4; 32],
         });

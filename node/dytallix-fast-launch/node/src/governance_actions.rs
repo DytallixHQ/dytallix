@@ -1,6 +1,6 @@
 //! Governance action classes (T6, P01 27 September 2026): parameter change
-//! and validator registry. Upgrades stay root-signed; treasury spending is
-//! POST MAINNET.
+//! and validator registry, and the tower's committee re-anchor (Towers plan
+//! 1). Upgrades stay root-signed; treasury spending is POST MAINNET.
 //!
 //! An action is checked when proposed and again when it executes. At
 //! execution it applies to a copy of the block state, which must still pass
@@ -12,18 +12,29 @@ use crate::{
     recovery_fees::RecoveryBook,
     runtime::{
         governance_candidate::{
-            GovernanceCandidateConfig, CLASS_PARAMETER_CHANGE, CLASS_VALIDATOR_REGISTRY,
+            GovernanceCandidateConfig, CLASS_COMMITTEE, CLASS_PARAMETER_CHANGE,
+            CLASS_VALIDATOR_REGISTRY,
         },
         governance_store::{GovernedParameters, Proposal, Rule},
     },
     settlement::Settlement,
+    tower_execution::{keys_or_initial, status_or_initial},
+    tower_state::{
+        close_span, open_span, stage_key_record, stage_status, TowerConfig, TowerView,
+    },
 };
 use bincode::Options;
-use dytallix_protocol_types::{ordinary_fees::FeeProfile, ordinary_fees_v3::FeeProfileV3};
+use dytallix_protocol_types::{
+    ordinary_fees::FeeProfile,
+    ordinary_fees_v3::FeeProfileV3,
+    tower::{key_id, PUBLIC_KEY_BYTES},
+};
 use serde::{Deserialize, Serialize};
 
 // One definition for clients and the chain; `encode` below is the chain's rule.
-pub use dytallix_protocol_types::governance_action::{FeeValues, ParameterChange, RegistryChange};
+pub use dytallix_protocol_types::governance_action::{
+    CommitteeChange, FeeValues, ParameterChange, RegistryChange,
+};
 
 fn options() -> impl Options {
     bincode::DefaultOptions::new()
@@ -166,9 +177,84 @@ pub(crate) fn validate_proposal(
         CLASS_VALIDATOR_REGISTRY => {
             decode::<RegistryChange>(data)?;
         }
+        CLASS_COMMITTEE => match decode::<CommitteeChange>(data)? {
+            CommitteeChange::SetCommitteeKey { public_key, .. } => {
+                if public_key.len() != PUBLIC_KEY_BYTES {
+                    return Err(Rule("GOVERNANCE_TOWER_KEY"));
+                }
+            }
+        },
         _ => return Err(Rule("GOVERNANCE_CLASS_NOT_ENABLED")),
     }
     Ok(())
+}
+
+/// Class 3: make `public_key` the committee key from `effective_epoch` on,
+/// whatever the current and pending keys are, and lift a conflict freeze
+/// (Rulings R14 and R15). It writes only `staged.tower`, never `lifecycle`.
+///
+/// Refused with `GOVERNANCE_TOWER_INACTIVE` on a chain without a tower
+/// section, `GOVERNANCE_TOWER_EPOCH` unless `effective_epoch` is at least the
+/// current key's first epoch and the epoch after the last certified one, and
+/// `GOVERNANCE_TOWER_KEY_REUSED` when the key is the current or pending key or
+/// has had a span. A refusal stages nothing. The records are read as the
+/// tower's first block will write them when it has not run yet (Ruling R9).
+///
+/// On success the current key's span closes at `effective_epoch`, a pending
+/// key's at the later of its own first epoch and `effective_epoch`, and the
+/// new key's span opens at `effective_epoch`; the new key is current with no
+/// pending key and the chain is unfrozen. Certification is untouched.
+pub(crate) fn set_committee_key(
+    tower: Option<&TowerConfig>,
+    staged: &mut Settlement,
+    public_key: &[u8],
+    effective_epoch: u64,
+) -> anyhow::Result<Result<(), Rule>> {
+    let Some(config) = tower else {
+        return Ok(Err(Rule("GOVERNANCE_TOWER_INACTIVE")));
+    };
+    let storage = staged.storage.clone();
+    let view = TowerView::new(&storage, staged);
+    let mut status = status_or_initial(&view)?;
+    let mut keys = keys_or_initial(&view, config)?;
+    let uninitialised = view.key_record()?.is_none();
+    // The next epoch after the last certified one; none left at u64::MAX.
+    let next_epoch = match status.last_certified_epoch {
+        None => Some(0),
+        Some(last) => last.checked_add(1),
+    };
+    if next_epoch
+        .is_none_or(|next| effective_epoch < next.max(keys.current_effective_epoch))
+    {
+        return Ok(Err(Rule("GOVERNANCE_TOWER_EPOCH")));
+    }
+    let new_id = key_id(public_key);
+    if public_key == keys.current.as_slice()
+        || keys
+            .pending
+            .as_ref()
+            .is_some_and(|(pending, _)| pending.as_slice() == public_key)
+        || view.span_or_initial(config, &new_id)?.is_some()
+    {
+        return Ok(Err(Rule("GOVERNANCE_TOWER_KEY_REUSED")));
+    }
+    drop(view);
+    // Before block 1, stage the initial key's span with the initial records,
+    // as `record_checkpoint` will, so it can be closed.
+    if uninitialised {
+        open_span(staged, &key_id(&config.initial_key()?), 0)?;
+    }
+    close_span(staged, config, &key_id(&keys.current), effective_epoch)?;
+    if let Some((pending, from)) = keys.pending.take() {
+        close_span(staged, config, &key_id(&pending), from.max(effective_epoch))?;
+    }
+    open_span(staged, &new_id, effective_epoch)?;
+    keys.current = public_key.to_vec();
+    keys.current_effective_epoch = effective_epoch;
+    status.frozen = false;
+    stage_status(staged, &status)?;
+    stage_key_record(staged, &keys)?;
+    Ok(Ok(()))
 }
 
 fn with_fees(base: &FeeProfile, values: &FeeValues, height: u64) -> Result<FeeProfile, Rule> {
@@ -223,10 +309,22 @@ pub(crate) fn execute(
     ordinary: &mut OrdinaryState,
     book: &RecoveryBook,
     candidate: &GovernanceCandidateConfig,
+    tower: Option<&TowerConfig>,
     height: u64,
 ) -> anyhow::Result<Result<(), Rule>> {
     if let Err(rule) = validate_proposal(candidate, proposal.action_class, &proposal.action_data) {
         return Ok(Err(rule));
+    }
+    // The tower's records are outside the lifecycle and the governed
+    // parameters, so a re-anchor needs neither.
+    if proposal.action_class == CLASS_COMMITTEE {
+        return match decode::<CommitteeChange>(&proposal.action_data) {
+            Err(rule) => Ok(Err(rule)),
+            Ok(CommitteeChange::SetCommitteeKey {
+                public_key,
+                effective_epoch,
+            }) => set_committee_key(tower, settlement, &public_key, effective_epoch),
+        };
     }
     let mut parameters = settlement
         .governance

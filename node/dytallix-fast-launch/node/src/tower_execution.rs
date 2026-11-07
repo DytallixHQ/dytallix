@@ -129,12 +129,15 @@ pub fn decode_tower(kind: &str, envelope: &[u8]) -> anyhow::Result<TowerTx> {
 }
 
 /// The stored status, or the initial one before the first block writes it.
-fn status_or_initial(view: &TowerView) -> anyhow::Result<TowerStatus> {
+pub(crate) fn status_or_initial(view: &TowerView) -> anyhow::Result<TowerStatus> {
     Ok(view.status()?.unwrap_or_else(TowerStatus::initial))
 }
 /// The stored key record, or the configured initial one before the first
 /// block writes it.
-fn keys_or_initial(view: &TowerView, config: &TowerConfig) -> anyhow::Result<CommitteeKeyRecord> {
+pub(crate) fn keys_or_initial(
+    view: &TowerView,
+    config: &TowerConfig,
+) -> anyhow::Result<CommitteeKeyRecord> {
     match view.key_record()? {
         Some(record) => Ok(record),
         None => CommitteeKeyRecord::initial(config),

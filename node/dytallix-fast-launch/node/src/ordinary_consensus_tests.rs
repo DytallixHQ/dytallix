@@ -4242,6 +4242,211 @@ mod governance {
         drop(app);
         f.open(dir.path());
     }
+
+    // ---- class 3: committee re-anchor (Towers plan 1, Task 5) ----
+
+    use crate::runtime::governance_candidate::{ActionClassLimit, CLASS_COMMITTEE};
+    use crate::tower_state::{KeySpan, TowerConfig, TowerView};
+    use dytallix_protocol_types::{
+        governance_action::CommitteeChange,
+        tower::{key_id, CertificateConflict, CheckpointCertificate},
+    };
+    use fips204::traits::Signer;
+
+    /// Blocks per tower epoch in these chains.
+    const EPOCH: u64 = 2;
+
+    struct Committee {
+        public: Vec<u8>,
+        secret: ml_dsa_65::PrivateKey,
+    }
+    fn committee(seed: u8) -> Committee {
+        let (public, secret) = ml_dsa_65::KG::keygen_from_seed(&[seed; 32]);
+        Committee {
+            public: public.into_bytes().to_vec(),
+            secret,
+        }
+    }
+    /// The engine hash the fixture's `block` gives `height`.
+    fn hash_at(height: u64) -> [u8; 32] {
+        hex::decode(block(height, vec![]).hash).unwrap().try_into().unwrap()
+    }
+    fn certificate(signer: &Committee, epoch: u64, block_hash: [u8; 32]) -> CheckpointCertificate {
+        let mut certificate = CheckpointCertificate {
+            version: 1,
+            epoch,
+            height: epoch * EPOCH,
+            block_hash,
+            digest: [2; 32],
+            key_id: key_id(&signer.public),
+            signature: Vec::new(),
+        };
+        certificate.signature = signer
+            .secret
+            .try_sign(&certificate.message(CHAIN).unwrap(), &[])
+            .unwrap()
+            .to_vec();
+        certificate
+    }
+    fn transport(kind: &str, bytes: Vec<u8>) -> Vec<u8> {
+        serde_json::to_vec(&serde_json::json!({"type": kind, "envelope_base64": B64.encode(bytes)}))
+            .unwrap()
+    }
+    fn certificate_tx(c: &CheckpointCertificate) -> Vec<u8> {
+        transport("checkpoint_certificate", c.encode())
+    }
+    /// The governance fixture with class 3 enabled (a re-anchor carries a
+    /// 1,952-byte key, so every size bound grows), and a tower section when
+    /// `initial` is given.
+    fn reanchoring(initial: Option<&Committee>) -> Fixture {
+        let mut f = governed();
+        f.config.tower = initial.map(|committee| TowerConfig {
+            epoch_length: EPOCH,
+            initial_committee_key_hex: hex::encode(&committee.public),
+            max_key_age_epochs: 50,
+        });
+        let candidate = f.config.governance.as_mut().unwrap();
+        candidate.deposit.max_action_bytes = 4_000;
+        candidate.fee_profile.max_governance_action_bytes = 4_000;
+        candidate.action_classes.push(ActionClassLimit {
+            class: CLASS_COMMITTEE,
+            max_data_bytes: 4_000,
+            approval_digest: [10; 32],
+        });
+        f
+    }
+    fn set_key_data(key: &Committee, effective_epoch: u64) -> Vec<u8> {
+        governance_actions::encode(&CommitteeChange::SetCommitteeKey {
+            public_key: key.public.clone(),
+            effective_epoch,
+        })
+        .unwrap()
+    }
+    fn tower_status(app: &ConsensusApplication) -> crate::tower_state::TowerStatus {
+        TowerView::committed(&app.storage).status().unwrap().unwrap()
+    }
+    fn tower_keys(app: &ConsensusApplication) -> crate::tower_state::CommitteeKeyRecord {
+        TowerView::committed(&app.storage).key_record().unwrap().unwrap()
+    }
+    fn tower_span(app: &ConsensusApplication, key: &Committee) -> Option<KeySpan> {
+        TowerView::committed(&app.storage)
+            .span(&key_id(&key.public))
+            .unwrap()
+    }
+
+    /// A conflict freezes the tower; a passed re-anchor installs a new key
+    /// at its execution height, before that block's transactions, unfreezes
+    /// the chain, and the new key's certificate is then admitted. The
+    /// execution's writes commit, and a restart's complete history check
+    /// accepts them.
+    #[test]
+    fn set_committee_key_reanchors_and_unfreezes() {
+        let (initial, next) = (committee(7), committee(8));
+        let f = reanchoring(Some(&initial));
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = f.initialized(dir.path());
+        let data = set_key_data(&next, 3);
+        let tx = propose(&app, &f.active, 1, CLASS_COMMITTEE, data);
+        assert_eq!(codes(&commit(&mut app, 1, vec![tx])), vec![0]);
+        // Block 2: the deposit, and the initial key signs two blocks for
+        // epoch 1.
+        let conflict = CertificateConflict {
+            first: certificate(&initial, 1, hash_at(2)),
+            second: certificate(&initial, 1, [9; 32]),
+        };
+        let txs = vec![
+            deposit(&app, &f.payer, 1, 5),
+            transport("certificate_conflict", conflict.encode()),
+        ];
+        assert_eq!(codes(&commit(&mut app, 2, txs)), vec![0, 0]);
+        assert!(tower_status(&app).frozen);
+        let txs = vec![vote(&app, &f.active, 1, v3::VoteChoice::Yes)];
+        assert_eq!(codes(&commit(&mut app, 3, txs)), vec![0]);
+        // Frozen: even the initial key's own epoch-1 certificate is refused.
+        let old = certificate_tx(&certificate(&initial, 1, hash_at(2)));
+        assert_eq!(app.check_tx_result(&old).unwrap().log, "TOWER_FROZEN");
+        // The proposal executes at its exact height, not before.
+        for height in 4..=7 {
+            commit(&mut app, height, vec![]);
+            assert_eq!(tower_keys(&app).current, initial.public, "{height}");
+            assert!(tower_status(&app).frozen, "{height}");
+        }
+        commit(&mut app, 8, vec![]);
+        let keys = tower_keys(&app);
+        assert_eq!(
+            (keys.current, keys.current_effective_epoch, keys.pending),
+            (next.public.clone(), 3, None)
+        );
+        let status = tower_status(&app);
+        assert_eq!(
+            (status.frozen, status.certified_height, status.last_certified_epoch),
+            (false, 0, None)
+        );
+        assert_eq!(
+            tower_span(&app, &initial),
+            Some(KeySpan { schema: 1, effective_epoch: 0, until_epoch: Some(3) })
+        );
+        assert_eq!(tower_span(&app, &next), Some(KeySpan::open(3)));
+        // The proposal finished as executed, with its deposit refunded.
+        assert_eq!(header(&app).held_udgt, 0);
+        // The old key no longer certifies; the new key's epoch-3
+        // certificate (the block at height 6) is admitted.
+        let stale = certificate_tx(&certificate(&initial, 3, hash_at(6)));
+        assert_eq!(app.check_tx_result(&stale).unwrap().log, "TOWER_KEY");
+        let fresh = certificate(&next, 3, hash_at(6));
+        let tx = certificate_tx(&fresh);
+        assert_eq!(app.check_tx_result(&tx).unwrap().code, 0);
+        assert_eq!(codes(&commit(&mut app, 9, vec![tx])), vec![0]);
+        let status = tower_status(&app);
+        assert_eq!(
+            (status.frozen, status.certified_height, status.last_certified_epoch),
+            (false, 6, Some(3))
+        );
+        assert_eq!(
+            app.storage.db.get(crate::tower_state::certificate_key(3)).unwrap(),
+            Some(fresh.encode())
+        );
+        // A restart runs the complete history check over the new records.
+        drop(app);
+        f.open(dir.path());
+    }
+
+    /// The same proposal on a chain without a tower section executes to a
+    /// failure that refunds the deposit and writes nothing.
+    #[test]
+    fn set_committee_key_fails_on_a_chain_without_a_tower() {
+        let next = committee(8);
+        let f = reanchoring(None);
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = f.initialized(dir.path());
+        let before = udgt(&app, &f.payer.address());
+        let tx = propose(&app, &f.active, 1, CLASS_COMMITTEE, set_key_data(&next, 3));
+        assert_eq!(codes(&commit(&mut app, 1, vec![tx])), vec![0]);
+        let txs = vec![deposit(&app, &f.payer, 1, 5)];
+        commit(&mut app, 2, txs);
+        let txs = vec![vote(&app, &f.active, 1, v3::VoteChoice::Yes)];
+        commit(&mut app, 3, txs);
+        for height in 4..=8 {
+            commit(&mut app, height, vec![]);
+        }
+        let view: dytallix_protocol_types::ordinary_client::ProposalView =
+            serde_json::from_value(app.query_proposal(1).unwrap()).unwrap();
+        let dytallix_protocol_types::ordinary_client::ProposalPhaseView::Finished {
+            outcome,
+            failure,
+            ..
+        } = view.phase
+        else {
+            panic!("expected finished: {:?}", view.phase)
+        };
+        assert_eq!(
+            (outcome.as_str(), failure.as_deref()),
+            ("failed_execution", Some("GOVERNANCE_TOWER_INACTIVE"))
+        );
+        assert_eq!(header(&app).held_udgt, 0);
+        assert_eq!(udgt(&app, &f.payer.address()), before);
+        assert!(!data(&app).keys().any(|k| k.starts_with(b"consensus:tower:")));
+    }
 }
 
 /// Without a governance candidate the v3 profile view is disabled.

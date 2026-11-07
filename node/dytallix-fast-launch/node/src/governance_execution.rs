@@ -82,6 +82,7 @@ pub(crate) fn begin_block(
     ordinary: &mut OrdinaryState,
     book: &RecoveryBook,
     candidate: &GovernanceCandidateConfig,
+    tower: Option<&crate::tower_state::TowerConfig>,
     height: u64,
 ) -> anyhow::Result<()> {
     let raw = settlement
@@ -111,6 +112,7 @@ pub(crate) fn begin_block(
                     &mut next,
                     book,
                     candidate,
+                    tower,
                     height,
                 )? {
                     Ok(()) => {
