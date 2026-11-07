@@ -88,6 +88,8 @@ var (
 	// covers its epoch, or a rotation or re-anchor that does not continue the
 	// key schedule.
 	ErrKeySchedule = errors.New("towerlight: key schedule")
+	// ErrChainID is a bundle of a chain other than the pinned one.
+	ErrChainID = errors.New("towerlight: bundle is of another chain")
 	// ErrSignature is a certificate or rotation whose signature fails.
 	ErrSignature = errors.New("towerlight: signature")
 	// ErrCertificateHeight is a certificate whose height is not its epoch

@@ -10,10 +10,11 @@ import (
 	"testing"
 )
 
-// stateProofVector was written by protocol-types' state_proof module (the
-// generator is described in the Towers plan 1 Task 9 report): a depth-two
-// proof with a Null and an Internal sibling of a committee key record with a
-// pending key, and a genesis application hash.
+// stateProofVector is written by protocol-types' state_proof module
+// (crates/protocol-types/src/tower_tests.rs, writes_state_proof_vector;
+// TOWER_WRITE_VECTORS=1 regenerates it): a depth-two proof with a Null and an
+// Internal sibling of a committee key record with a floor and a pending key,
+// and a genesis application hash.
 type stateProofVector struct {
 	ViewJSONHex       string `json:"view_json_hex"`
 	AppHashHex        string `json:"app_hash_hex"`
@@ -23,7 +24,7 @@ type stateProofVector struct {
 
 func loadVector(t *testing.T) (stateProofVector, []byte, Hash32) {
 	t.Helper()
-	raw, err := os.ReadFile("testdata/state_proof_vector.json")
+	raw, err := os.ReadFile("../../../../crates/protocol-types/testdata/state_proof_vector.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +68,7 @@ func TestStateProofVectorFromRust(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.CurrentEffectiveEpoch != 5 || record.Pending == nil || record.Pending.EffectiveEpoch != 9 || len(record.Current) != 1952 {
+	if record.CurrentEffectiveEpoch != 5 || record.FloorEpoch != 4 || record.Pending == nil || record.Pending.EffectiveEpoch != 9 || len(record.Current) != 1952 {
 		t.Fatalf("record %+v", record)
 	}
 	if encoded, err := record.Encode(); err != nil || !bytes.Equal(encoded, value) {
@@ -150,12 +151,12 @@ func TestStateProofParsingIsStrict(t *testing.T) {
 
 func TestCommitteeKeyRecordIsCanonical(t *testing.T) {
 	key := strings.Repeat("ab", 1952)
-	good := `{"schema":1,"current":"` + key + `","current_effective_epoch":4,"pending":null}`
+	good := `{"schema":1,"current":"` + key + `","current_effective_epoch":4,"floor_epoch":3,"pending":null}`
 	record, err := DecodeCommitteeKeyRecord([]byte(good))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if record.CurrentEffectiveEpoch != 4 || record.Pending != nil {
+	if record.CurrentEffectiveEpoch != 4 || record.FloorEpoch != 3 || record.Pending != nil {
 		t.Fatalf("record %+v", record)
 	}
 	for name, bad := range map[string]string{
@@ -165,7 +166,9 @@ func TestCommitteeKeyRecordIsCanonical(t *testing.T) {
 		"schema":        strings.Replace(good, `"schema":1`, `"schema":2`, 1),
 		"short key":     strings.Replace(good, key, key[:100], 1),
 		"no pending":    strings.Replace(good, `,"pending":null`, ``, 1),
-		"field order":   `{"current":"` + key + `","schema":1,"current_effective_epoch":4,"pending":null}`,
+		"field order":   `{"current":"` + key + `","schema":1,"current_effective_epoch":4,"floor_epoch":3,"pending":null}`,
+		"no floor":      strings.Replace(good, `"floor_epoch":3,`, ``, 1),
+		"floor after":   strings.Replace(good, `"floor_epoch":3`, `"floor_epoch":5`, 1),
 		"short pending": strings.Replace(good, `"pending":null`, `"pending":{"key":"abcd","effective_epoch":5}`, 1),
 	} {
 		if _, err := DecodeCommitteeKeyRecord([]byte(bad)); err == nil {

@@ -309,7 +309,7 @@
         },
         {
           "path": "dytallix-fast-launch/node/src/tower_execution.rs",
-          "sha256": "795e1d008d201ba6efad66770f3d8f10638b39ed39dab90c333d5551c65c0957"
+          "sha256": "7b906ba300585c52e32ee5525d2b3340301ec0e981708ff10b0d176496f1ac67"
         },
         {
           "path": "consensus/cometbft/internal/tower/wire.go",
@@ -317,11 +317,11 @@
         },
         {
           "path": "consensus/cometbft/internal/towerlight/verify.go",
-          "sha256": "c33bebcf217be31a5aff7aaf0c74c550586572e21c0e80bac6fcd30d571852c2"
+          "sha256": "92ebee90678f06876fee4374bfd25aa6b855e1c7b3a14770ba355c44bfb8cb20"
         },
         {
           "path": "consensus/cometbft/cmd/dytallix-comet-verify/tower.go",
-          "sha256": "efd2aa442648eb090239c24c9c2f9dea12cb363576a6574b73824f043a96b1b4"
+          "sha256": "c6b12c57815763fe6e54a7d036d44cc4aa7523bb77e2da698a8379d74e2e76d1"
         }
       ],
       "policy": "Checkpoint certificates, committee rotations and certificate conflicts (Towers plan 1) verify against the committee key in force for their epoch; the signed messages are domain-separated and bind the chain ID. The application verifies in consensus (tower_execution admit_certificate, admit_rotation, admit_conflict through runtime-crypto tower::verify); light clients verify the same encodings in Go (internal/tower Verify, towerlight VerifyHeaderWith, dytallix-comet-verify tower). No production signer exists in this repository",

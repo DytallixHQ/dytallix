@@ -17,6 +17,8 @@ const testEpochLength = 4
 func testOptions() Options {
 	opts := DefaultOptions()
 	opts.EpochLength = testEpochLength
+	opts.ChainID = testChain
+	opts.TrustEffectiveEpoch = new(uint64)
 	return opts
 }
 
@@ -167,7 +169,7 @@ func TestRejectsForgedReanchor(t *testing.T) {
 	// attacker's key: its application hash is not header 7's.
 	f := newReanchorFixture(t, nil)
 	attacker := newCommittee(t)
-	forged, _ := keyProof(t, 6, KeyRecordKey, recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: attacker.pub, CurrentEffectiveEpoch: 2}))
+	forged, _ := keyProof(t, 6, KeyRecordKey, recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: attacker.pub, CurrentEffectiveEpoch: 2, FloorEpoch: 2}))
 	f.bundle.Reanchors[0].KeyProofHex = forged
 	f.bundle.Certificates[1] = attacker.certify(t, 2, f.chain[8])
 	mustReject(t, f.bundle, f.trusted, 6, ErrKeyProof)
@@ -179,7 +181,7 @@ func TestRejectsForgedReanchor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	swapped, _ := keyProof(t, 6, KeyRecordKey, recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: attacker.pub, CurrentEffectiveEpoch: 2}))
+	swapped, _ := keyProof(t, 6, KeyRecordKey, recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: attacker.pub, CurrentEffectiveEpoch: 2, FloorEpoch: 2}))
 	raw, _ = hex.DecodeString(swapped)
 	other, err := ParseStateProofView(raw)
 	if err != nil {
@@ -203,7 +205,7 @@ func TestRejectsForgedReanchor(t *testing.T) {
 func TestRejectsProofOfAnotherStateKey(t *testing.T) {
 	// A record-shaped value under another key, committed by the real chain.
 	f := newReanchorFixture(t, nil)
-	value := recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: f.c.pub, CurrentEffectiveEpoch: 2})
+	value := recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: f.c.pub, CurrentEffectiveEpoch: 2, FloorEpoch: 2})
 	proof, app := keyProof(t, 6, "consensus:tower:v1:status", value)
 	f.chain = buildChain(t, f.vals, 1, 9, types.BlockID{}, map[int64][]byte{7: app[:]})
 	f.bundle.Certificates = []string{f.a.certify(t, 1, f.chain[4]), f.c.certify(t, 2, f.chain[8])}
@@ -219,7 +221,7 @@ func TestRejectsReanchorWithUnanchoredValidatorSet(t *testing.T) {
 	// A self-consistent fake: its own validator set signs blocks 4..7 that
 	// follow the trusted header 3, and block 7 commits a proof of C.
 	fake := newValidators(t, 2)
-	proof, app := keyProof(t, 6, KeyRecordKey, recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: f.c.pub, CurrentEffectiveEpoch: 2}))
+	proof, app := keyProof(t, 6, KeyRecordKey, recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: f.c.pub, CurrentEffectiveEpoch: 2, FloorEpoch: 2}))
 	forged := buildChain(t, fake, 4, 7, f.chain[3].Commit.BlockID, map[int64][]byte{7: app[:]})
 	f.bundle.Reanchors[0].KeyProofHex = proof
 	// Adjacent from the trusted header: the set is not header 3's next set.
@@ -275,14 +277,14 @@ func TestRejectsUnusableTrustedHeader(t *testing.T) {
 func TestReanchorWindowMirrorsTheRecord(t *testing.T) {
 	// R22/R16: C is effective from epoch 3, so it cannot certify epoch 2.
 	f := newReanchorFixture(t, func(c committee) *CommitteeKeyRecord {
-		return &CommitteeKeyRecord{Schema: 1, Current: c.pub, CurrentEffectiveEpoch: 3}
+		return &CommitteeKeyRecord{Schema: 1, Current: c.pub, CurrentEffectiveEpoch: 3, FloorEpoch: 2}
 	})
 	mustReject(t, f.bundle, f.trusted, 6, ErrKeySchedule)
 	// A pending key from epoch 2 ends C's window there: C certifies epoch 1
 	// but not epoch 2.
 	pending := newCommittee(t)
 	f = newReanchorFixture(t, func(c committee) *CommitteeKeyRecord {
-		return &CommitteeKeyRecord{Schema: 1, Current: c.pub, CurrentEffectiveEpoch: 1, Pending: &PendingKey{Key: pending.pub, EffectiveEpoch: 2}}
+		return &CommitteeKeyRecord{Schema: 1, Current: c.pub, CurrentEffectiveEpoch: 1, FloorEpoch: 1, Pending: &PendingKey{Key: pending.pub, EffectiveEpoch: 2}}
 	})
 	f.bundle.Certificates = []string{f.c.certify(t, 1, f.chain[4])}
 	mustVerify(t, f.bundle, f.trusted, 3, f.chain[3])
@@ -383,7 +385,7 @@ func TestRejectsProofOfAnotherStateHeight(t *testing.T) {
 	// A proof of state 6 committed, against the chain's rule, in header 6:
 	// the re-anchor names state 5, whose application hash header 6 holds.
 	f := newReanchorFixture(t, nil)
-	proof, app := keyProof(t, 6, KeyRecordKey, recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: f.c.pub, CurrentEffectiveEpoch: 2}))
+	proof, app := keyProof(t, 6, KeyRecordKey, recordValue(t, &CommitteeKeyRecord{Schema: 1, Current: f.c.pub, CurrentEffectiveEpoch: 2, FloorEpoch: 2}))
 	f.chain = buildChain(t, f.vals, 1, 9, types.BlockID{}, map[int64][]byte{6: app[:]})
 	f.bundle.Certificates = []string{f.a.certify(t, 1, f.chain[4]), f.c.certify(t, 2, f.chain[8])}
 	f.bundle.Headers = headerEntries(t, f.chain, 2, 8)
@@ -431,7 +433,78 @@ func TestEpochLengthMustBePinned(t *testing.T) {
 	f.bundle.EpochLength = 2
 	mustVerify(t, f.bundle, nil, 2, f.chain[2])
 	f.bundle.EpochLength = 4
-	if _, err := VerifyHeaderWith(f.bundle, nil, 2, Options{TrustingPeriod: time.Hour, EpochLength: 2}); !errors.Is(err, ErrCertificateHeight) {
+	opts = testOptions()
+	opts.TrustingPeriod, opts.EpochLength = time.Hour, 2
+	if _, err := VerifyHeaderWith(f.bundle, nil, 2, opts); !errors.Is(err, ErrCertificateHeight) {
 		t.Fatalf("bundle epoch length used: %v", err)
 	}
+}
+
+// Ruling R33: the chain ID is pinned by the caller, like the genesis key; a
+// bundle of another chain is refused.
+func TestChainIDMustBePinned(t *testing.T) {
+	f := newRotationFixture(t)
+	opts := testOptions()
+	opts.ChainID = ""
+	if _, err := VerifyHeaderWith(f.bundle, nil, 2, opts); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("no chain id pinned: %v", err)
+	}
+	opts.ChainID = "another-chain"
+	if _, err := VerifyHeaderWith(f.bundle, nil, 2, opts); !errors.Is(err, ErrChainID) {
+		t.Fatalf("bundle of another chain: %v", err)
+	}
+}
+
+// Ruling R30: the genesis key certifies from its pinned first epoch, as the
+// chain's configured initial_effective_epoch; nothing earlier verifies.
+func TestTrustEffectiveEpochMustBePinned(t *testing.T) {
+	f := newRotationFixture(t)
+	opts := testOptions()
+	opts.TrustEffectiveEpoch = nil
+	if _, err := VerifyHeaderWith(f.bundle, nil, 2, opts); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("no effective epoch pinned: %v", err)
+	}
+	// A certifies epoch 1: pinned at 1 it verifies, pinned at 2 it does not.
+	for epoch, want := range map[uint64]error{1: nil, 2: ErrKeySchedule} {
+		opts = testOptions()
+		opts.TrustEffectiveEpoch = &epoch
+		_, err := VerifyHeaderWith(f.bundle, nil, 2, opts)
+		if !errors.Is(err, want) {
+			t.Fatalf("pinned at %d: %v", epoch, err)
+		}
+	}
+}
+
+// Ruling R28: a re-anchor ends every earlier key at the floor epoch the
+// proven record holds, where the chain stopped accepting them, not at the
+// new key's first epoch.
+func TestReanchorEndsOutgoingKeysAtTheFloor(t *testing.T) {
+	record := func(c committee) *CommitteeKeyRecord {
+		return &CommitteeKeyRecord{Schema: 1, Current: c.pub, CurrentEffectiveEpoch: 3, FloorEpoch: 2}
+	}
+	// The outgoing genesis key's certificate for epoch 1 still verifies; its
+	// certificate for epoch 2, which the chain never admitted, does not.
+	f := newReanchorFixture(t, record)
+	f.bundle.Certificates = []string{f.a.certify(t, 1, f.chain[4])}
+	mustVerify(t, f.bundle, f.trusted, 3, f.chain[3])
+	f.bundle.Certificates = append(f.bundle.Certificates, f.a.certify(t, 2, f.chain[8]))
+	mustReject(t, f.bundle, f.trusted, 6, ErrKeySchedule)
+	// A key the genesis key rotated to, never promoted before the
+	// re-anchor, certifies nothing at or after the floor either.
+	pending := newCommittee(t)
+	f = newReanchorFixture(t, record)
+	f.bundle.Rotations = []string{f.a.rotate(t, pending, 2)}
+	f.bundle.Certificates = []string{f.a.certify(t, 1, f.chain[4]), pending.certify(t, 2, f.chain[8])}
+	mustReject(t, f.bundle, f.trusted, 6, ErrKeySchedule)
+	// A proven record whose floor is after its key's first epoch is refused
+	// (the chain never writes one).
+	f = newReanchorFixture(t, nil)
+	value := []byte(`{"schema":1,"current":"` + f.c.hex() + `","current_effective_epoch":2,"floor_epoch":3,"pending":null}`)
+	proof, app := keyProof(t, 6, KeyRecordKey, value)
+	f.chain = buildChain(t, f.vals, 1, 9, types.BlockID{}, map[int64][]byte{7: app[:]})
+	f.bundle.Certificates = []string{f.a.certify(t, 1, f.chain[4]), f.c.certify(t, 2, f.chain[8])}
+	f.bundle.Headers = headerEntries(t, f.chain, 2, 8)
+	f.bundle.Reanchors = []Reanchor{{Height: 6, LightBlocksProtoHex: lightBlocks(t, f.chain, 4, 6, 7), KeyProofHex: proof}}
+	f.trusted = trustedAt(t, f.chain[3])
+	mustReject(t, f.bundle, f.trusted, 6, ErrKeyProof)
 }

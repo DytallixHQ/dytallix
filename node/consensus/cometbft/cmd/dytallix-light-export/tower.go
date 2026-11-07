@@ -153,9 +153,13 @@ func exportTower(ctx context.Context, chain towerChain, headers headerReader, ch
 		}
 		bundle.Headers = append(bundle.Headers, towerlight.HeaderEntry{Height: h, HeaderProtoHex: encoded})
 	}
-	// A self-check with the chain's reported epoch length.
+	// A self-check with the chain's reported epoch length and this chain's
+	// ID. It trusts the genesis key from epoch 0, the widest window; a
+	// verifier pins the chain's own first epoch.
 	opts := towerlight.DefaultOptions()
 	opts.EpochLength = status.EpochLength
+	opts.ChainID = chainID
+	opts.TrustEffectiveEpoch = new(uint64)
 	for _, h := range []int64{from, to} {
 		if _, err := towerlight.VerifyHeaderWith(bundle, nil, h, opts); err != nil {
 			return nil, fmt.Errorf("the exported bundle does not verify header %d: %w", h, err)

@@ -167,7 +167,7 @@ func TestTowerExportBuildsAVerifiableBundle(t *testing.T) {
 		t.Fatalf("bundle: %d certificates, %d rotations, %d headers", len(bundle.Certificates), len(bundle.Rotations), len(bundle.Headers))
 	}
 	for h := int64(2); h <= 8; h++ {
-		got, err := towerlight.VerifyHeaderWith(bundle, nil, h, towerlight.Options{TrustingPeriod: time.Hour, EpochLength: 4})
+		got, err := towerlight.VerifyHeaderWith(bundle, nil, h, towerlight.Options{TrustingPeriod: time.Hour, EpochLength: 4, ChainID: exportChain, TrustEffectiveEpoch: new(uint64)})
 		if err != nil {
 			t.Fatalf("height %d: %v", h, err)
 		}

@@ -575,11 +575,13 @@ func (v *StateProofView) Marshal() ([]byte, error) {
 
 // CommitteeKeyRecord is the chain's committee key record
 // (node/dytallix-fast-launch/node/src/tower_state.rs): the key in force from
-// CurrentEffectiveEpoch, and one waiting to take effect.
+// CurrentEffectiveEpoch, and one waiting to take effect. FloorEpoch is the
+// first epoch no key from before the last re-anchor certifies.
 type CommitteeKeyRecord struct {
 	Schema                uint8
 	Current               []byte
 	CurrentEffectiveEpoch uint64
+	FloorEpoch            uint64
 	Pending               *PendingKey
 }
 
@@ -598,6 +600,7 @@ type keyRecordJSON struct {
 	Schema                uint8        `json:"schema"`
 	Current               string       `json:"current"`
 	CurrentEffectiveEpoch uint64       `json:"current_effective_epoch"`
+	FloorEpoch            *uint64      `json:"floor_epoch"`
 	Pending               *pendingJSON `json:"pending"`
 }
 
@@ -608,6 +611,9 @@ func (r *CommitteeKeyRecord) validate() error {
 	if len(r.Current) != tower.PublicKeyBytes || (r.Pending != nil && len(r.Pending.Key) != tower.PublicKeyBytes) {
 		return errors.New("tower key record holds a key of the wrong size")
 	}
+	if r.FloorEpoch > r.CurrentEffectiveEpoch {
+		return errors.New("tower key record floor is after its current key's first epoch")
+	}
 	return nil
 }
 
@@ -616,7 +622,8 @@ func (r *CommitteeKeyRecord) Encode() ([]byte, error) {
 	if err := r.validate(); err != nil {
 		return nil, err
 	}
-	w := keyRecordJSON{Schema: r.Schema, Current: hex.EncodeToString(r.Current), CurrentEffectiveEpoch: r.CurrentEffectiveEpoch}
+	floor := r.FloorEpoch
+	w := keyRecordJSON{Schema: r.Schema, Current: hex.EncodeToString(r.Current), CurrentEffectiveEpoch: r.CurrentEffectiveEpoch, FloorEpoch: &floor}
 	if r.Pending != nil {
 		w.Pending = &pendingJSON{Key: hex.EncodeToString(r.Pending.Key), EffectiveEpoch: r.Pending.EffectiveEpoch}
 	}
@@ -633,7 +640,10 @@ func DecodeCommitteeKeyRecord(raw []byte) (*CommitteeKeyRecord, error) {
 	if err := strictUnmarshal(raw, &w); err != nil {
 		return nil, fmt.Errorf("tower key record: %w", err)
 	}
-	r := &CommitteeKeyRecord{Schema: w.Schema, CurrentEffectiveEpoch: w.CurrentEffectiveEpoch}
+	if w.FloorEpoch == nil {
+		return nil, errors.New("tower key record has no floor epoch")
+	}
+	r := &CommitteeKeyRecord{Schema: w.Schema, CurrentEffectiveEpoch: w.CurrentEffectiveEpoch, FloorEpoch: *w.FloorEpoch}
 	var err error
 	if r.Current, err = hex.DecodeString(w.Current); err != nil {
 		return nil, fmt.Errorf("tower key record: %w", err)

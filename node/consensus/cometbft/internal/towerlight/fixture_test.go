@@ -297,7 +297,7 @@ type reanchorFixture struct {
 func newReanchorFixture(t *testing.T, record func(c committee) *CommitteeKeyRecord) *reanchorFixture {
 	t.Helper()
 	f := &reanchorFixture{a: newCommittee(t), c: newCommittee(t), vals: newValidators(t, 2)}
-	rec := &CommitteeKeyRecord{Schema: 1, Current: f.c.pub, CurrentEffectiveEpoch: 2}
+	rec := &CommitteeKeyRecord{Schema: 1, Current: f.c.pub, CurrentEffectiveEpoch: 2, FloorEpoch: 2}
 	if record != nil {
 		rec = record(f.c)
 	}

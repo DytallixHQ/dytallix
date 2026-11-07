@@ -530,7 +530,8 @@ class Scenario:
         verify = None
         if export.returncode == 0:
             verify = self.tool('dytallix-comet-verify', 'tower', '--bundle', bundle, '--height', VERIFY_HEIGHT,
-                               '--trust-key-id', self.key_id, '--epoch-length', EPOCH_LENGTH, check=False)
+                               '--trust-key-id', self.key_id, '--epoch-length', EPOCH_LENGTH,
+                               '--chain-id', CHAIN, '--trust-effective-epoch', 0, check=False)
         self.measured['export'] = {'export_exit': export.returncode, 'export': export.stdout.strip()[-400:]
                                    or export.stderr.strip()[-400:],
                                    'verify_exit': verify.returncode if verify else None,

@@ -87,7 +87,8 @@ func TestTowerVerifyPrintsTheHeaderHash(t *testing.T) {
 	bundle, headers, id := towerBundle(t)
 	path := writeJSON(t, bundle)
 	var out bytes.Buffer
-	if err := run([]string{"tower", "--bundle", path, "--height", "2", "--trust-key-id", hex.EncodeToString(id[:]), "--epoch-length", "4"}, &out); err != nil {
+	if err := run([]string{"tower", "--bundle", path, "--height", "2", "--trust-key-id", hex.EncodeToString(id[:]), "--epoch-length", "4",
+		"--chain-id", towerChain, "--trust-effective-epoch", "0"}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := out.String(), hex.EncodeToString(headers[1].Hash())+"\n"; got != want {
@@ -132,12 +133,19 @@ func TestTowerVerifyRejects(t *testing.T) {
 		"bad trusting time": {"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "--trusting-period", "0s"},
 	}
 	for name, args := range cases {
-		cases[name] = append(args, "--epoch-length", "4")
+		cases[name] = append(args, "--epoch-length", "4", "--chain-id", towerChain, "--trust-effective-epoch", "0")
 	}
 	// R25: the epoch length is required and pinned by the caller.
 	cases["no epoch length"] = []string{"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin}
 	cases["zero epoch length"] = []string{"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "--epoch-length", "0"}
-	cases["other epoch length"] = []string{"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "--epoch-length", "2"}
+	cases["other epoch length"] = []string{"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "--epoch-length", "2", "--chain-id", towerChain, "--trust-effective-epoch", "0"}
+	// R33 and R30: the chain ID and the genesis key's first epoch are
+	// required and pinned by the caller.
+	base := []string{"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "--epoch-length", "4"}
+	cases["no chain id"] = append(append([]string(nil), base...), "--trust-effective-epoch", "0")
+	cases["other chain id"] = append(append([]string(nil), base...), "--chain-id", "another-chain", "--trust-effective-epoch", "0")
+	cases["no effective epoch"] = append(append([]string(nil), base...), "--chain-id", towerChain)
+	cases["later effective epoch"] = append(append([]string(nil), base...), "--chain-id", towerChain, "--trust-effective-epoch", "2")
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
@@ -150,7 +158,8 @@ func TestTowerVerifyRejects(t *testing.T) {
 		})
 	}
 	// The re-anchor refusal names the missing trusted header.
-	if err := run([]string{"tower", "--bundle", reanchored, "--height", "2", "--trust-key-id", pin, "--epoch-length", "4"}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "trusted header") {
+	if err := run([]string{"tower", "--bundle", reanchored, "--height", "2", "--trust-key-id", pin, "--epoch-length", "4",
+		"--chain-id", towerChain, "--trust-effective-epoch", "0"}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "trusted header") {
 		t.Fatalf("re-anchor without --trusted: %v", err)
 	}
 }

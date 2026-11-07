@@ -28,22 +28,32 @@ type Options struct {
 	// and so the key window that covers it, cannot be relabelled. Zero is a
 	// configuration error.
 	EpochLength uint64
+	// ChainID is the chain the caller trusts, pinned like the genesis key
+	// (Ruling R33): a bundle of any other chain is refused. Empty is a
+	// configuration error.
+	ChainID string
+	// TrustEffectiveEpoch is the genesis key's first epoch, the chain's
+	// configured initial_effective_epoch, pinned by the caller (Ruling R30).
+	// Nil is a configuration error; zero is a valid pin.
+	TrustEffectiveEpoch *uint64
 }
 
 // DefaultTrustingPeriod is CometBFT's default state sync trust period.
 const DefaultTrustingPeriod = 168 * time.Hour
 
 // DefaultOptions trusts a header for a week from its time, with the upstream
-// light client's clock drift. It pins no epoch length: the caller must set
-// EpochLength.
+// light client's clock drift. It pins no epoch length, chain ID or genesis
+// key epoch: the caller must set EpochLength, ChainID and
+// TrustEffectiveEpoch.
 func DefaultOptions() Options {
 	return Options{TrustingPeriod: DefaultTrustingPeriod, MaxClockDrift: 10 * time.Second}
 }
 
 // VerifyHeader is the brief's entry point: VerifyHeaderWith and
-// DefaultOptions. DefaultOptions pins no epoch length and a bundle cannot
-// supply one, so VerifyHeader always refuses with ErrMalformed; callers use
-// VerifyHeaderWith with Options.EpochLength set (Ruling R25).
+// DefaultOptions. DefaultOptions pins no epoch length, chain ID or genesis key
+// epoch and a bundle cannot supply them, so VerifyHeader always refuses with
+// ErrMalformed; callers use VerifyHeaderWith with them set (Rulings R25, R30,
+// R33).
 func VerifyHeader(b *Bundle, trusted *TrustedHeader, height int64) (*types.Header, error) {
 	return VerifyHeaderWith(b, trusted, height, DefaultOptions())
 }
@@ -51,21 +61,25 @@ func VerifyHeader(b *Bundle, trusted *TrustedHeader, height int64) (*types.Heade
 // VerifyHeaderWith returns the header at height, verified from b:
 //
 //  1. The key schedule mirrors the chain's (Ruling R22). The genesis key
-//     (b.TrustKeyHex) certifies from epoch 0. A rotation's new key takes over
+//     (b.TrustKeyHex) certifies from opts.TrustEffectiveEpoch. A rotation's
+//     new key takes over
 //     from its effective epoch, and the rotation must be signed by the key
 //     in force immediately before it. A re-anchored key takes over from the
 //     effective epoch of the key record proven at the re-anchor's height, to
 //     the application hash of a header the light client verified from
 //     trusted. Each key's window ends where the next begins, or where the
-//     proven record's pending key takes effect.
+//     proven record's pending key takes effect; every key before a re-anchor
+//     ends no later than the record's floor epoch, where the chain stopped
+//     accepting it (Ruling R28).
 //  2. Certificates, in strictly increasing epoch order, must each be signed
 //     by the key whose window covers their epoch.
 //  3. The first certificate at or above height certifies its block's hash,
 //     and the headers chain back from it to height through LastBlockID.
 //
 // The caller must check b.TrustKeyHex against the genesis key it pins: the
-// bundle cannot vouch for its own trust key. The epoch length comes from
-// opts.EpochLength, which the caller pins; b.EpochLength is ignored.
+// bundle cannot vouch for its own trust key. The epoch length, chain ID and
+// the genesis key's first epoch come from opts, which the caller pins;
+// b.EpochLength is ignored and b.ChainID must equal opts.ChainID.
 //
 // Certificate mode proves that the header was certified by some key in the
 // chain of keys from the pinned genesis key, not that the certifying key is
@@ -79,8 +93,11 @@ func VerifyHeaderWith(b *Bundle, trusted *TrustedHeader, height int64, opts Opti
 	if height < 1 {
 		return nil, malformed("height %d is not positive", height)
 	}
-	if b.ChainID == "" {
-		return nil, malformed("bundle has no chain id")
+	if opts.ChainID == "" {
+		return nil, malformed("no chain id is pinned")
+	}
+	if b.ChainID != opts.ChainID {
+		return nil, fmt.Errorf("%w: %q, pinned %q", ErrChainID, b.ChainID, opts.ChainID)
 	}
 	if len(b.Headers) > MaxHeaders || len(b.Certificates) > MaxCertificates ||
 		len(b.Rotations) > MaxRotations || len(b.Reanchors) > MaxReanchors {
@@ -91,6 +108,9 @@ func VerifyHeaderWith(b *Bundle, trusted *TrustedHeader, height int64, opts Opti
 	}
 	if opts.EpochLength == 0 {
 		return nil, malformed("no epoch length is pinned")
+	}
+	if opts.TrustEffectiveEpoch == nil {
+		return nil, malformed("no genesis key epoch is pinned")
 	}
 	if len(b.Reanchors) > 0 && trusted == nil {
 		return nil, ErrNoTrustedHeader
@@ -138,10 +158,12 @@ type window struct {
 	order    int64 // a re-anchor's state height, ordering re-anchors that tie
 	rotation *tower.Rotation
 	pending  *PendingKey // a re-anchor's proven pending key
+	floor    uint64      // a re-anchor's proven floor epoch
 }
 
 func keySchedule(b *Bundle, trustKey []byte, trusted *TrustedHeader, opts Options) ([]*window, error) {
-	windows := []*window{{kind: kindGenesis, key: trustKey, id: tower.KeyID(trustKey), end: math.MaxUint64}}
+	windows := []*window{{kind: kindGenesis, key: trustKey, id: tower.KeyID(trustKey),
+		from: *opts.TrustEffectiveEpoch, end: math.MaxUint64}}
 	for i, s := range b.Rotations {
 		raw, err := decodeHex("rotation", s)
 		if err != nil {
@@ -165,7 +187,8 @@ func keySchedule(b *Bundle, trustKey []byte, trusted *TrustedHeader, opts Option
 				return nil, fmt.Errorf("re-anchor %d: %w", i, err)
 			}
 			w := &window{kind: kindReanchor, key: record.Current, id: tower.KeyID(record.Current),
-				from: record.CurrentEffectiveEpoch, end: math.MaxUint64, order: b.Reanchors[i].Height}
+				from: record.CurrentEffectiveEpoch, end: math.MaxUint64, order: b.Reanchors[i].Height,
+				floor: record.FloorEpoch}
 			// The chain picks the pending key from its first epoch on.
 			if record.Pending != nil {
 				w.end, w.pending = record.Pending.EffectiveEpoch, record.Pending
@@ -215,6 +238,17 @@ func keySchedule(b *Bundle, trustKey []byte, trusted *TrustedHeader, opts Option
 			}
 		}
 		prev.end = min(prev.end, w.from)
+	}
+	// Ruling R28: a re-anchor ends every key before it at its floor, the
+	// first epoch the chain no longer accepted them for. The floor is written
+	// once by the re-anchor, so no later proof of the record moves it.
+	for i, w := range windows {
+		if w.kind != kindReanchor {
+			continue
+		}
+		for _, earlier := range windows[:i] {
+			earlier.end = min(earlier.end, w.floor)
+		}
 	}
 	return windows, nil
 }
