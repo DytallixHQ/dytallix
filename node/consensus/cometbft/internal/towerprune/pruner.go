@@ -1,6 +1,7 @@
 package towerprune
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -129,6 +130,9 @@ func (p *Pruner) Step(ctx context.Context) (int64, error) {
 	if state.IsEmpty() {
 		return p.Store.Base(), errors.New("towerprune: no consensus state to prune with")
 	}
+	if err = p.checkArchiveHolds(state.ChainID, target); err != nil {
+		return p.Store.Base(), err
+	}
 	pruned, retained, err := p.Store.PruneBlocks(target, state)
 	if err != nil {
 		return p.Store.Base(), err
@@ -175,6 +179,38 @@ func (p *Pruner) timeCap(base, head, target int64, age time.Duration) (int64, er
 		return base, nil
 	}
 	return base + int64(newer) - 1, nil
+}
+
+// checkArchiveHolds refuses to prune below target unless the archive holds
+// exactly the block store's blocks there (Ruling R32): the same chain, a base
+// at or below the block store's, and the same block at the highest height
+// below target the block store still has. Archived blocks link by hash, so
+// that one match covers every height below it.
+func (p *Pruner) checkArchiveHolds(chainID string, target int64) error {
+	if got := p.Archive.ChainID(); got != chainID {
+		return fmt.Errorf("towerprune: archive holds chain %q, the node runs %q", got, chainID)
+	}
+	base := p.Store.Base()
+	if archiveBase := p.Archive.Base(); archiveBase < 1 || archiveBase > base {
+		return fmt.Errorf("towerprune: archive starts at %d, above the block store's base %d", archiveBase, base)
+	}
+	// A crash inside PruneBlocks can leave metas deleted at and above the
+	// base; those heights were archived before anything was deleted.
+	for height := target - 1; height >= base; height-- {
+		meta := p.Store.LoadBlockMeta(height)
+		if meta == nil {
+			continue
+		}
+		archived, err := p.Archive.HeaderHash(height)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(archived, meta.BlockID.Hash) {
+			return fmt.Errorf("towerprune: archived block %d is not the block store's", height)
+		}
+		return nil
+	}
+	return nil
 }
 
 // archiveUpTo archives every height below target that the archive lacks,

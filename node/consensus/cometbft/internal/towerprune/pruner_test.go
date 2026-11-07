@@ -58,14 +58,22 @@ type fixture struct {
 	// The head's seen commit and ID, which the next block builds on.
 	last   *types.Commit
 	lastID types.BlockID
+	// salt, when set, is one more transaction in every block, so two
+	// fixtures hold different blocks at the same heights.
+	salt types.Tx
 }
 
 // extend saves blocks up to height to, as consensus does.
 func (f *fixture) extend(to int64) error {
 	proposer := tmhash.SumTruncated([]byte("validator"))
 	for h := f.blocks.Height() + 1; h <= to; h++ {
-		b := types.MakeBlock(h, txs(2), f.last, nil)
+		block := txs(2)
+		if f.salt != nil {
+			block = append(block, f.salt)
+		}
+		b := types.MakeBlock(h, block, f.last, nil)
 		b.ChainID = testChain
+		b.ValidatorsHash = testValidatorsHash
 		b.Time = blockTime(h)
 		b.LastBlockID = f.lastID
 		b.ProposerAddress = proposer
@@ -86,12 +94,18 @@ func (f *fixture) extend(to int64) error {
 
 func newFixture(t *testing.T, n int64) *fixture {
 	t.Helper()
+	return newSaltedFixture(t, n, nil)
+}
+
+func newSaltedFixture(t *testing.T, n int64, salt types.Tx) *fixture {
+	t.Helper()
 	blockDB := dbm.NewMemDB()
 	f := &fixture{
 		blocks:  store.NewBlockStore(blockDB),
 		blockDB: blockDB,
 		db:      dbm.NewMemDB(),
 		last:    &types.Commit{},
+		salt:    salt,
 	}
 	if err := f.extend(n); err != nil {
 		t.Fatal(err)

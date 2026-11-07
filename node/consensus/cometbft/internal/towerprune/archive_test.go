@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	dbm "github.com/cometbft/cometbft-db"
-	"github.com/cometbft/cometbft/types"
 )
 
 func chainOf(t *testing.T, from, to int64, mode Mode) []*PrunedBlock {
 	t.Helper()
 	var out []*PrunedBlock
-	for h := from; h <= to; h++ {
-		out = append(out, mustBuild(t, blockAt(t, h, 2), mode))
+	for _, b := range linkedBlocks(t, from, to) {
+		out = append(out, mustBuild(t, b, mode))
 	}
 	return out
 }
@@ -168,15 +167,16 @@ func TestPutRefusesUnverifiableBlocksAndWrongForm(t *testing.T) {
 func TestArchiveHeightOneAndMixedHistory(t *testing.T) {
 	db := dbm.NewMemDB()
 	a := openArchive(t, db, ModeLeafHashes)
-	if err := a.Put(mustBuild(t, types.MakeBlock(1, txs(1), nil, nil), ModeLeafHashes)); err != nil {
+	blocks := linkedBlocks(t, 1, 3)
+	if err := a.Put(mustBuild(t, blocks[0], ModeLeafHashes)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Put(mustBuild(t, blockAt(t, 2, 2), ModeLeafHashes)); err != nil {
+	if err := a.Put(mustBuild(t, blocks[1], ModeLeafHashes)); err != nil {
 		t.Fatal(err)
 	}
 	// Switch to drop_commits: earlier records keep their leaves.
 	d := openArchive(t, db, ModeDropCommits)
-	if err := d.Put(mustBuild(t, blockAt(t, 3, 2), ModeDropCommits)); err != nil {
+	if err := d.Put(mustBuild(t, blocks[2], ModeDropCommits)); err != nil {
 		t.Fatal(err)
 	}
 	got, err := d.Get(2)

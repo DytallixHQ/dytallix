@@ -69,10 +69,40 @@ func withPrior(b *types.Block) *types.Block {
 	return b
 }
 
-// blockAt builds block height h on top of a commit by n validators.
+// blockAt builds block height h of testChain on top of a commit by n
+// validators.
 func blockAt(t *testing.T, h int64, n int) *types.Block {
 	t.Helper()
-	return withPrior(types.MakeBlock(h, txs(3), signedCommit(t, n, h-1), nil))
+	b := withPrior(types.MakeBlock(h, txs(3), signedCommit(t, n, h-1), nil))
+	b.ChainID = testChain
+	b.ValidatorsHash = testValidatorsHash
+	return b
+}
+
+// testValidatorsHash stands in for a validator set: a header without one has
+// no hash.
+var testValidatorsHash = tmhash.Sum([]byte("validators"))
+
+// linkedBlocks builds heights from..to of testChain, each block's
+// LastBlockID naming the one before it; a chain's first block has none.
+func linkedBlocks(t *testing.T, from, to int64) []*types.Block {
+	t.Helper()
+	var out []*types.Block
+	for h := from; h <= to; h++ {
+		var b *types.Block
+		if h == 1 {
+			b = types.MakeBlock(1, txs(1), nil, nil)
+			b.ChainID = testChain
+			b.ValidatorsHash = testValidatorsHash
+		} else {
+			b = blockAt(t, h, 2)
+		}
+		if len(out) > 0 {
+			b.LastBlockID = types.BlockID{Hash: out[len(out)-1].Header.Hash(), PartSetHeader: b.LastBlockID.PartSetHeader}
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 func commitLeaves(c *types.Commit) [][]byte {
@@ -361,6 +391,8 @@ func TestEmptyCommitAcceptedForFirstBlockAtInitialHeight(t *testing.T) {
 	for _, height := range []int64{1, 7} {
 		for name, commit := range map[string]*types.Commit{"nil": nil, "empty": {}} {
 			b := types.MakeBlock(height, txs(2), commit, nil)
+			b.ChainID = testChain
+			b.ValidatorsHash = testValidatorsHash
 			if !b.LastBlockID.IsZero() {
 				t.Fatal("fixture first block has a last block id")
 			}
