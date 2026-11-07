@@ -68,17 +68,24 @@ enum QueryPath<'a> {
     Validators,
     Proposal(u64),
     Vote(u64, &'a str),
+    TowerStatus,
+    TowerCertificate(u64),
+    TowerRotation(&'a str),
 }
-/// A canonical decimal proposal ID: no sign, no leading zero, at most u64.
-fn proposal_id(raw: &str) -> Result<u64> {
+/// A canonical decimal: no sign, no leading zero, at most u64.
+fn canonical_decimal(raw: &str, what: &str) -> Result<u64> {
     ensure!(
         !raw.is_empty()
             && raw.len() <= 20
             && raw.bytes().all(|b| b.is_ascii_digit())
             && (raw == "0" || !raw.starts_with('0')),
-        "Proposal ID must be a canonical decimal"
+        "{what} must be a canonical decimal"
     );
     Ok(raw.parse()?)
+}
+/// A canonical decimal proposal ID.
+fn proposal_id(raw: &str) -> Result<u64> {
+    canonical_decimal(raw, "Proposal ID")
 }
 fn lowercase_hex64(raw: &str) -> bool {
     raw.len() == 64
@@ -92,6 +99,21 @@ fn query_path(path: &str) -> Result<QueryPath<'_>> {
         "/ordinary/profile" => Ok(QueryPath::OrdinaryProfile),
         "/ordinary/profile_v3" => Ok(QueryPath::GovernanceProfile),
         "/staking/validators" => Ok(QueryPath::Validators),
+        "/tower/status" => Ok(QueryPath::TowerStatus),
+        _ if path.starts_with("/tower/certificate/") => Ok(QueryPath::TowerCertificate(
+            canonical_decimal(
+                path.strip_prefix("/tower/certificate/").unwrap(),
+                "Tower epoch",
+            )?,
+        )),
+        _ if path.starts_with("/tower/rotation/") => {
+            let id = path.strip_prefix("/tower/rotation/").unwrap();
+            ensure!(
+                lowercase_hex64(id),
+                "Tower rotation query requires a lowercase 64-hex key ID"
+            );
+            Ok(QueryPath::TowerRotation(id))
+        }
         _ if path.starts_with("/account/") => {
             let address = path.strip_prefix("/account/").unwrap();
             // The chain decodes and checks the address; this bounds the input.
@@ -362,6 +384,9 @@ fn handle(
                 QueryPath::Validators => QueryRequest::Validators,
                 QueryPath::Proposal(id) => QueryRequest::Proposal(id),
                 QueryPath::Vote(id, voter) => QueryRequest::Vote(id, voter),
+                QueryPath::TowerStatus => QueryRequest::TowerStatus,
+                QueryPath::TowerCertificate(epoch) => QueryRequest::TowerCertificate(epoch),
+                QueryPath::TowerRotation(id) => QueryRequest::TowerRotation(id),
             };
             let (info, value) = app.query_at(request, wanted)?;
             Ok(
@@ -1002,9 +1027,12 @@ mod transport_tests {
             QueryPath::Validators => "Validators",
             QueryPath::Proposal(_) => "Proposal",
             QueryPath::Vote(..) => "Vote",
+            QueryPath::TowerStatus => "TowerStatus",
+            QueryPath::TowerCertificate(_) => "TowerCertificate",
+            QueryPath::TowerRotation(_) => "TowerRotation",
         }
     }
-    const VARIANTS: [&str; 12] = [
+    const VARIANTS: [&str; 15] = [
         "Status",
         "OrdinaryProfile",
         "GovernanceProfile",
@@ -1017,6 +1045,9 @@ mod transport_tests {
         "Validators",
         "Proposal",
         "Vote",
+        "TowerStatus",
+        "TowerCertificate",
+        "TowerRotation",
     ];
 
     #[test]
@@ -1060,6 +1091,45 @@ mod transport_tests {
         }
     }
 
+    #[test]
+    fn tower_query_paths_require_canonical_identifiers() {
+        assert_eq!(
+            query_path("/tower/status").unwrap(),
+            QueryPath::TowerStatus
+        );
+        assert_eq!(
+            query_path("/tower/certificate/0").unwrap(),
+            QueryPath::TowerCertificate(0)
+        );
+        assert_eq!(
+            query_path("/tower/certificate/18446744073709551615").unwrap(),
+            QueryPath::TowerCertificate(u64::MAX)
+        );
+        let id = "ef".repeat(32);
+        assert_eq!(
+            query_path(&format!("/tower/rotation/{id}")).unwrap(),
+            QueryPath::TowerRotation(&id)
+        );
+        for bad in [
+            "/tower/status/",
+            "/tower/certificate/",
+            "/tower/certificate/01",
+            "/tower/certificate/+1",
+            "/tower/certificate/-1",
+            "/tower/certificate/1/x",
+            "/tower/certificate/18446744073709551616",
+            "/tower/rotation/",
+            "/tower/rotation/EF",
+            "/tower/rotation/{id}/x",
+            "/tower",
+            "/tower/",
+        ] {
+            assert!(query_path(&bad.replace("{id}", &id)).is_err(), "{bad}");
+        }
+        assert!(query_path(&format!("/tower/rotation/{}", "EF".repeat(32))).is_err());
+        assert!(query_path(&format!("/tower/rotation/{}", "ef".repeat(31))).is_err());
+    }
+
     /// The interface inventory (interfaces v1) lists exactly the query paths
     /// the application accepts, each under the variant it parses to.
     #[test]
@@ -1075,6 +1145,8 @@ mod transport_tests {
                 .replace("{key}", "6163637400")
                 .replace("{address}", "ddytallix1abc")
                 .replace("{proposal_id}", "7")
+                .replace("{epoch}", "12")
+                .replace("{key_id}", &"d".repeat(64))
         };
         let mut listed = std::collections::BTreeSet::new();
         for entry in inventory["interfaces"].as_array().unwrap() {

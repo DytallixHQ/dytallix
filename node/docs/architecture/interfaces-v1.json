@@ -341,6 +341,97 @@
       ]
     },
     {
+      "id": "abci-query-tower-status",
+      "group": "abci_query",
+      "exposure": "external",
+      "path": "/tower/status",
+      "variant": "TowerStatus",
+      "format": "JSON: certified_height, last_certified_epoch (null before a certificate), frozen, key_id_hex (the key in force, lowercase hex), epoch_length, evidence_horizon_blocks and evidence_horizon_seconds (evidence age limit plus processing margin; null on a chain without a lifecycle section). Error containing tower inactive on a chain without a tower section.",
+      "version": {
+        "none": "Fixed JSON field set of the checkpoint tower (Towers plan 1); a change adds a new path."
+      },
+      "source": {
+        "file": "node/dytallix-fast-launch/node/src/consensus_settlement.rs",
+        "symbol": "fn query_tower_status_validated("
+      },
+      "tests": [
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "status_query_reports_progress"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "status_query_reports_initial_values_before_block_one"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "queries_inactive_without_tower"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/bin/consensus_stdio.rs",
+          "name": "tower_query_paths_require_canonical_identifiers"
+        }
+      ]
+    },
+    {
+      "id": "abci-query-tower-certificate",
+      "group": "abci_query",
+      "exposure": "external",
+      "path": "/tower/certificate/{epoch}",
+      "variant": "TowerCertificate",
+      "format": "JSON {\"encoded_hex\"} (the stored 3,422-byte certificate, lowercase hex) or null when the epoch has none. Error containing tower inactive on a chain without a tower section.",
+      "version": {
+        "none": "Fixed JSON field set of the checkpoint tower (Towers plan 1); a change adds a new path."
+      },
+      "source": {
+        "file": "node/dytallix-fast-launch/node/src/consensus_settlement.rs",
+        "symbol": "fn query_tower_certificate_validated("
+      },
+      "tests": [
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "certificate_query_returns_stored_bytes"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "queries_inactive_without_tower"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/bin/consensus_stdio.rs",
+          "name": "tower_query_paths_require_canonical_identifiers"
+        }
+      ]
+    },
+    {
+      "id": "abci-query-tower-rotation",
+      "group": "abci_query",
+      "exposure": "external",
+      "path": "/tower/rotation/{key_id}",
+      "variant": "TowerRotation",
+      "format": "JSON {\"encoded_hex\"} (the stored 5,302-byte rotation that introduced the key with this id, lowercase hex) or null when there is none. Error containing tower inactive on a chain without a tower section.",
+      "version": {
+        "none": "Fixed JSON field set of the checkpoint tower (Towers plan 1); a change adds a new path."
+      },
+      "source": {
+        "file": "node/dytallix-fast-launch/node/src/consensus_settlement.rs",
+        "symbol": "fn query_tower_rotation_validated("
+      },
+      "tests": [
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "rotation_query_by_key_id"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "queries_inactive_without_tower"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/bin/consensus_stdio.rs",
+          "name": "tower_query_paths_require_canonical_identifiers"
+        }
+      ]
+    },
+    {
       "id": "tx-ordinary-v2",
       "group": "transaction",
       "exposure": "external",

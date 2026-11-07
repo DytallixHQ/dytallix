@@ -1632,6 +1632,13 @@ pub enum QueryRequest<'a> {
     EmergencyReceipt(&'a str),
     /// A committed state key, lowercase hex, with its proof (phase B).
     StateProof(&'a str),
+    /// The checkpoint tower's progress, key and evidence horizon (Towers
+    /// plan 1, Task 6).
+    TowerStatus,
+    /// The stored certificate for an epoch.
+    TowerCertificate(u64),
+    /// The stored rotation that introduced the key with this id, lowercase hex.
+    TowerRotation(&'a str),
 }
 #[cfg(test)]
 thread_local! { static RECOVERY_PASSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
@@ -7176,8 +7183,80 @@ impl ConsensusApplication {
             QueryRequest::OrdinaryReceipt(id) => self.query_ordinary_receipt_validated(id)?,
             QueryRequest::EmergencyReceipt(id) => self.query_emergency_receipt_validated(id)?,
             QueryRequest::StateProof(key) => self.query_state_proof_validated(key, info.height)?,
+            QueryRequest::TowerStatus => self.query_tower_status_validated()?,
+            QueryRequest::TowerCertificate(epoch) => {
+                self.query_tower_certificate_validated(epoch)?
+            }
+            QueryRequest::TowerRotation(id) => self.query_tower_rotation_validated(id)?,
         };
         Ok((info, value))
+    }
+    /// The tower section, or the refusal every tower query gives without one.
+    fn tower_config(&self) -> Result<&crate::tower_state::TowerConfig> {
+        self.config
+            .tower
+            .as_ref()
+            .context("tower inactive: the chain has no tower section")
+    }
+    /// Where certification stands, on committed state only. Before block 1
+    /// writes the tower's records the initial status and the configured
+    /// initial key read, as admission sees them.
+    ///
+    /// The evidence horizon is the evidence age limit plus the processing
+    /// margin, in blocks and in seconds: the two sums `past_horizon` forms
+    /// from the same lifecycle limits `evidence_times_with` enforces on
+    /// evidence (both its block age and its time age), so a client sees the
+    /// height and time after which the chain no longer waits on evidence. A
+    /// chain with no lifecycle section holds no evidence limits, so both
+    /// horizon fields are null there.
+    fn query_tower_status_validated(&self) -> Result<serde_json::Value> {
+        let tower = self.tower_config()?;
+        let view = crate::tower_state::TowerView::committed(&self.storage);
+        let status = crate::tower_execution::status_or_initial(&view)?;
+        let keys = crate::tower_execution::keys_or_initial(&view, tower)?;
+        let horizon = lifecycle_state(&self.storage)?.map(|lifecycle| {
+            let config = &lifecycle.config;
+            (
+                config
+                    .evidence_max_age_blocks
+                    .saturating_add(config.processing_margin_blocks),
+                config
+                    .evidence_max_age_seconds
+                    .saturating_add(config.processing_margin_seconds),
+            )
+        });
+        Ok(serde_json::json!({
+            "certified_height": status.certified_height,
+            "last_certified_epoch": status.last_certified_epoch,
+            "frozen": status.frozen,
+            "key_id_hex": hex::encode(dytallix_protocol_types::tower::key_id(&keys.current)),
+            "epoch_length": tower.epoch_length,
+            "evidence_horizon_blocks": horizon.map(|(blocks, _)| blocks),
+            "evidence_horizon_seconds": horizon.map(|(_, seconds)| seconds),
+        }))
+    }
+    /// The encoded certificate stored for `epoch`, or null.
+    fn query_tower_certificate_validated(&self, epoch: u64) -> Result<serde_json::Value> {
+        self.tower_config()?;
+        let view = crate::tower_state::TowerView::committed(&self.storage);
+        Ok(match view.certificate(epoch)? {
+            Some(certificate) => {
+                serde_json::json!({"encoded_hex": hex::encode(certificate.encode())})
+            }
+            None => serde_json::Value::Null,
+        })
+    }
+    /// The encoded rotation that introduced the key with this id, or null.
+    fn query_tower_rotation_validated(&self, id: &str) -> Result<serde_json::Value> {
+        self.tower_config()?;
+        valid_hash(id)?;
+        let mut key_id = [0u8; 32];
+        hex::decode_to_slice(id, &mut key_id)?;
+        let view = crate::tower_state::TowerView::committed(&self.storage);
+        Ok(match view.rotation(&key_id)? {
+            Some(rotation) => serde_json::json!({"encoded_hex": hex::encode(rotation.encode())}),
+            None => serde_json::Value::Null,
+        })
     }
     pub fn query_emergency_receipt(&self, digest: &str) -> Result<serde_json::Value> {
         self.query_at(QueryRequest::EmergencyReceipt(digest), 0)

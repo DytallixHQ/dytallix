@@ -1211,3 +1211,156 @@ fn history_check_refuses_a_malformed_span() {
         .unwrap_or_default();
     assert!(error.contains("Tower span"), "{error}");
 }
+
+/// What a tower query returns on the committed chain.
+fn tower_query(
+    app: &ConsensusApplication,
+    request: QueryRequest<'_>,
+) -> anyhow::Result<serde_json::Value> {
+    app.query_at(request, 0).map(|(_, value)| value)
+}
+fn tower_status_view(
+    key: &Committee,
+    certified_height: u64,
+    last_certified_epoch: Option<u64>,
+    frozen: bool,
+) -> serde_json::Value {
+    // The fixture's lifecycle: evidence ages 3 blocks and 3 seconds, margins
+    // 1 and 1.
+    serde_json::json!({
+        "certified_height": certified_height,
+        "last_certified_epoch": last_certified_epoch,
+        "frozen": frozen,
+        "key_id_hex": hex::encode(key.id()),
+        "epoch_length": E,
+        "evidence_horizon_blocks": 4,
+        "evidence_horizon_seconds": 4,
+    })
+}
+
+#[test]
+fn status_query_reports_progress() {
+    each_kind(4, 11, |f, app| {
+        let view = |h, e, frozen| tower_status_view(&f.committee, h, e, frozen);
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerStatus).unwrap(),
+            view(0, None, false)
+        );
+        accepted(&commit(app, vec![cert(f.certificate(1))])[0]);
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerStatus).unwrap(),
+            view(10, Some(1), false)
+        );
+        accepted(&commit(app, vec![conflict(f.conflict(1))])[0]);
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerStatus).unwrap(),
+            view(10, Some(1), true)
+        );
+    });
+    // The current key is the one in force, not a pending one.
+    each_kind(4, 11, |f, app| {
+        accepted(&commit(app, vec![rot(f.rotation(2))])[0]);
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerStatus).unwrap()["key_id_hex"],
+            hex::encode(f.committee.id())
+        );
+        accepted(&commit(app, vec![cert(f.certificate(1))])[0]);
+        advance(app, 21);
+        accepted(&commit(app, vec![cert(f.certificate_by(&f.next, 2, 2))])[0]);
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerStatus).unwrap(),
+            tower_status_view(&f.next, 20, Some(2), false)
+        );
+    });
+}
+
+/// Before block 1 writes the tower's records, the initial values read.
+#[test]
+fn status_query_reports_initial_values_before_block_one() {
+    for kind in KINDS {
+        let f = Fixture::new(kind, 4);
+        let dir = tempfile::tempdir().unwrap();
+        let app = f.chain(&dir, 0);
+        assert!(TowerView::committed(&app.storage)
+            .status()
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            tower_query(&app, QueryRequest::TowerStatus).unwrap(),
+            tower_status_view(&f.committee, 0, None, false)
+        );
+        assert_eq!(
+            tower_query(&app, QueryRequest::TowerCertificate(1)).unwrap(),
+            serde_json::Value::Null
+        );
+    }
+}
+
+#[test]
+fn certificate_query_returns_stored_bytes() {
+    each_kind(4, 11, |f, app| {
+        let certificate = f.certificate(1);
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerCertificate(1)).unwrap(),
+            serde_json::Value::Null
+        );
+        accepted(&commit(app, vec![cert(certificate.clone())])[0]);
+        let stored = app.storage.db.get(certificate_key(1)).unwrap().unwrap();
+        assert_eq!(stored, certificate.encode());
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerCertificate(1)).unwrap(),
+            serde_json::json!({"encoded_hex": hex::encode(&stored)})
+        );
+        // Another epoch is not found.
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerCertificate(2)).unwrap(),
+            serde_json::Value::Null
+        );
+    });
+}
+
+#[test]
+fn rotation_query_by_key_id() {
+    each_kind(4, 11, |f, app| {
+        let id = hex::encode(f.next.id());
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerRotation(&id)).unwrap(),
+            serde_json::Value::Null
+        );
+        let rotation = f.rotation(2);
+        accepted(&commit(app, vec![rot(rotation.clone())])[0]);
+        assert_eq!(
+            tower_query(app, QueryRequest::TowerRotation(&id)).unwrap(),
+            serde_json::json!({"encoded_hex": hex::encode(rotation.encode())})
+        );
+        // The introducing key has no rotation, nor does a made-up id.
+        for other in [hex::encode(f.committee.id()), "00".repeat(32)] {
+            assert_eq!(
+                tower_query(app, QueryRequest::TowerRotation(&other)).unwrap(),
+                serde_json::Value::Null
+            );
+        }
+        // A key id is 32 bytes of lowercase hex.
+        for bad in [id.to_uppercase(), id[2..].to_string(), String::new()] {
+            assert!(tower_query(app, QueryRequest::TowerRotation(&bad)).is_err());
+        }
+    });
+}
+
+#[test]
+fn queries_inactive_without_tower() {
+    for kind in KINDS {
+        let f = Fixture::without_tower(kind);
+        let dir = tempfile::tempdir().unwrap();
+        let app = f.chain(&dir, 11);
+        let id = "ab".repeat(32);
+        for request in [
+            QueryRequest::TowerStatus,
+            QueryRequest::TowerCertificate(1),
+            QueryRequest::TowerRotation(&id),
+        ] {
+            let error = format!("{:#}", tower_query(&app, request).unwrap_err());
+            assert!(error.contains("tower inactive"), "{error}");
+        }
+    }
+}
