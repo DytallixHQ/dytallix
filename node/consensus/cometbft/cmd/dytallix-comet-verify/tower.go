@@ -53,19 +53,24 @@ func readBoundedJSON(path string, limit int64, v any) error {
 
 // runTower verifies the header at --height from a tower bundle and prints
 // its hash. The bundle's genesis committee key must have the pinned
-// --trust-key-id: a bundle cannot vouch for its own trust key.
+// --trust-key-id, and certificates are bound to heights by the pinned
+// --epoch-length: a bundle cannot vouch for its own trust key or epoch length.
 func runTower(args []string, stdout io.Writer) error {
 	flags := flag.NewFlagSet("dytallix-comet-verify tower", flag.ContinueOnError)
 	bundlePath := flags.String("bundle", "", "tower bundle from dytallix-light-export --tower")
 	height := flags.Int64("height", 0, "height of the header to verify")
 	trustKeyID := flags.String("trust-key-id", "", "pinned id (SHA3-256, 64 hex) of the chain's genesis committee key")
 	trustedPath := flags.String("trusted", "", "trusted header JSON; required when the bundle has a re-anchor")
+	epochLength := flags.Uint64("epoch-length", 0, "pinned tower epoch length of the chain (required); a certificate for epoch e is of block e times this")
 	period := flags.Duration("trusting-period", towerlight.DefaultTrustingPeriod, "how long after its time the trusted header stays trusted; below the chain's evidence age")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 || *bundlePath == "" || *height < 1 {
-		return errors.New("usage: dytallix-comet-verify tower --bundle FILE --height H --trust-key-id HEX [--trusted FILE] [--trusting-period D]")
+		return errors.New("usage: dytallix-comet-verify tower --bundle FILE --height H --trust-key-id HEX --epoch-length N [--trusted FILE] [--trusting-period D]")
+	}
+	if *epochLength == 0 {
+		return errors.New("--epoch-length must be the chain's pinned tower epoch length")
 	}
 	pinned, err := hex.DecodeString(*trustKeyID)
 	if err != nil || len(pinned) != 32 {
@@ -94,6 +99,7 @@ func runTower(args []string, stdout io.Writer) error {
 	}
 	opts := towerlight.DefaultOptions()
 	opts.TrustingPeriod = *period
+	opts.EpochLength = *epochLength
 	header, err := towerlight.VerifyHeaderWith(&bundle, trusted, *height, opts)
 	if err != nil {
 		return err

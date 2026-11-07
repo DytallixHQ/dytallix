@@ -11,9 +11,18 @@ import (
 	"github.com/cometbft/cometbft/types"
 )
 
+// testEpochLength is the fixtures' epoch length: epoch e is block 4e.
+const testEpochLength = 4
+
+func testOptions() Options {
+	opts := DefaultOptions()
+	opts.EpochLength = testEpochLength
+	return opts
+}
+
 func mustVerify(t *testing.T, b *Bundle, trusted *TrustedHeader, height int64, want *types.LightBlock) {
 	t.Helper()
-	got, err := VerifyHeader(b, trusted, height)
+	got, err := VerifyHeaderWith(b, trusted, height, testOptions())
 	if err != nil {
 		t.Fatalf("height %d: %v", height, err)
 	}
@@ -24,7 +33,7 @@ func mustVerify(t *testing.T, b *Bundle, trusted *TrustedHeader, height int64, w
 
 func mustReject(t *testing.T, b *Bundle, trusted *TrustedHeader, height int64, want error) {
 	t.Helper()
-	got, err := VerifyHeader(b, trusted, height)
+	got, err := VerifyHeaderWith(b, trusted, height, testOptions())
 	if !errors.Is(err, want) {
 		t.Fatalf("height %d: got header %v, error %v; want %v", height, got != nil, err, want)
 	}
@@ -240,7 +249,7 @@ func TestRejectsReanchorWalkNotEndingAtHPlusOne(t *testing.T) {
 func TestRejectsUnusableTrustedHeader(t *testing.T) {
 	f := newReanchorFixture(t, nil)
 	// Expired: the chain is an hour old.
-	opts := DefaultOptions()
+	opts := testOptions()
 	opts.TrustingPeriod = time.Minute
 	if _, err := VerifyHeaderWith(f.bundle, f.trusted, 6, opts); !errors.Is(err, ErrReanchor) {
 		t.Fatalf("expired trusted header: %v", err)
@@ -313,15 +322,15 @@ func TestRejectsMalformedBundles(t *testing.T) {
 			b.Rotations = append([]string(nil), f.bundle.Rotations...)
 			b.Headers = append([]HeaderEntry(nil), f.bundle.Headers...)
 			mutate(&b)
-			if _, err := VerifyHeader(&b, nil, 2); err == nil {
+			if _, err := VerifyHeaderWith(&b, nil, 2, testOptions()); err == nil {
 				t.Fatal("accepted")
 			}
 		})
 	}
-	if _, err := VerifyHeader(nil, nil, 2); !errors.Is(err, ErrMalformed) {
+	if _, err := VerifyHeaderWith(nil, nil, 2, testOptions()); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("nil bundle: %v", err)
 	}
-	if _, err := VerifyHeader(f.bundle, nil, 0); !errors.Is(err, ErrMalformed) {
+	if _, err := VerifyHeaderWith(f.bundle, nil, 0, testOptions()); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("height 0: %v", err)
 	}
 }
@@ -349,7 +358,7 @@ func TestRejectsHeaderBeforeTheFirstBlock(t *testing.T) {
 	// to it, even one without a hash.
 	a := newCommittee(t)
 	chain := buildChain(t, newValidators(t, 1), 5, 8, types.BlockID{}, nil)
-	b := &Bundle{ChainID: testChain, TrustKeyHex: a.hex(), Certificates: []string{a.certify(t, 1, chain[8])}, Headers: headerEntries(t, chain, 5, 8)}
+	b := &Bundle{ChainID: testChain, TrustKeyHex: a.hex(), Certificates: []string{a.certify(t, 2, chain[8])}, Headers: headerEntries(t, chain, 5, 8)}
 	mustVerify(t, b, nil, 5, chain[5])
 	fake := *chain[5].Header
 	fake.Height, fake.ValidatorsHash, fake.LastBlockID = 4, nil, types.BlockID{}
@@ -381,4 +390,48 @@ func TestRejectsProofOfAnotherStateHeight(t *testing.T) {
 	f.bundle.Reanchors[0] = Reanchor{Height: 5, LightBlocksProtoHex: lightBlocks(t, f.chain, 4, 5, 6), KeyProofHex: proof}
 	f.trusted = trustedAt(t, f.chain[3])
 	mustReject(t, f.bundle, f.trusted, 6, ErrKeyProof)
+}
+
+func TestRejectsCertificateHeightNotEpochTimesLength(t *testing.T) {
+	// Ruling R25: A's window is [0, 2), but a certificate labelled epoch 1
+	// for block 12 (epoch 3, B's) must not verify through A.
+	f := newRotationFixture(t)
+	f.bundle.Certificates = []string{f.a.certify(t, 1, f.chain[12])}
+	mustReject(t, f.bundle, nil, 9, ErrCertificateHeight)
+	// Checked for every certificate, not only the chosen one.
+	f = newRotationFixture(t)
+	f.bundle.Certificates = append(f.bundle.Certificates, f.b.certify(t, 4, f.chain[12]))
+	mustReject(t, f.bundle, nil, 2, ErrCertificateHeight)
+	// An epoch whose block height overflows.
+	f = newRotationFixture(t)
+	f.bundle.Certificates = []string{f.a.certify(t, 1<<62, f.chain[4])}
+	mustReject(t, f.bundle, nil, 2, ErrCertificateHeight)
+	// The epoch length is the caller's: a different pinned length refuses
+	// the same bundle.
+	f = newRotationFixture(t)
+	opts := testOptions()
+	opts.EpochLength = 2
+	if _, err := VerifyHeaderWith(f.bundle, nil, 2, opts); !errors.Is(err, ErrCertificateHeight) {
+		t.Fatalf("epoch length 2: %v", err)
+	}
+}
+
+func TestEpochLengthMustBePinned(t *testing.T) {
+	f := newRotationFixture(t)
+	opts := testOptions()
+	opts.EpochLength = 0
+	if _, err := VerifyHeaderWith(f.bundle, nil, 2, opts); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("epoch length 0: %v", err)
+	}
+	// The brief's signature has no options, so no pinned length: it refuses.
+	if _, err := VerifyHeader(f.bundle, nil, 2); !errors.Is(err, ErrMalformed) {
+		t.Fatalf("VerifyHeader without a pinned epoch length: %v", err)
+	}
+	// A bundle's own epoch length is ignored.
+	f.bundle.EpochLength = 2
+	mustVerify(t, f.bundle, nil, 2, f.chain[2])
+	f.bundle.EpochLength = 4
+	if _, err := VerifyHeaderWith(f.bundle, nil, 2, Options{TrustingPeriod: time.Hour, EpochLength: 2}); !errors.Is(err, ErrCertificateHeight) {
+		t.Fatalf("bundle epoch length used: %v", err)
+	}
 }

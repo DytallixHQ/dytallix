@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"math"
+	"math/bits"
 	"sort"
 	"time"
 
@@ -21,19 +22,28 @@ type Options struct {
 	TrustingPeriod time.Duration
 	// MaxClockDrift is how far into the future a header's time may be.
 	MaxClockDrift time.Duration
+	// EpochLength is the chain's tower epoch length, pinned by the caller
+	// like the genesis key (Ruling R25); a bundle's copy is never used. A
+	// certificate for epoch e must be of block e*EpochLength, so its epoch,
+	// and so the key window that covers it, cannot be relabelled. Zero is a
+	// configuration error.
+	EpochLength uint64
 }
 
 // DefaultTrustingPeriod is CometBFT's default state sync trust period.
 const DefaultTrustingPeriod = 168 * time.Hour
 
 // DefaultOptions trusts a header for a week from its time, with the upstream
-// light client's clock drift.
+// light client's clock drift. It pins no epoch length: the caller must set
+// EpochLength.
 func DefaultOptions() Options {
 	return Options{TrustingPeriod: DefaultTrustingPeriod, MaxClockDrift: 10 * time.Second}
 }
 
-// VerifyHeader returns the header at height, verified from b with the
-// default options. trusted may be nil when b has no re-anchor.
+// VerifyHeader is the brief's entry point: VerifyHeaderWith and
+// DefaultOptions. DefaultOptions pins no epoch length and a bundle cannot
+// supply one, so VerifyHeader always refuses with ErrMalformed; callers use
+// VerifyHeaderWith with Options.EpochLength set (Ruling R25).
 func VerifyHeader(b *Bundle, trusted *TrustedHeader, height int64) (*types.Header, error) {
 	return VerifyHeaderWith(b, trusted, height, DefaultOptions())
 }
@@ -54,7 +64,14 @@ func VerifyHeader(b *Bundle, trusted *TrustedHeader, height int64) (*types.Heade
 //     and the headers chain back from it to height through LastBlockID.
 //
 // The caller must check b.TrustKeyHex against the genesis key it pins: the
-// bundle cannot vouch for its own trust key.
+// bundle cannot vouch for its own trust key. The epoch length comes from
+// opts.EpochLength, which the caller pins; b.EpochLength is ignored.
+//
+// Certificate mode proves that the header was certified by some key in the
+// chain of keys from the pinned genesis key, not that the certifying key is
+// still current: a bundle may omit later rotations or re-anchors that retired
+// it (Ruling R26). Freshness requires a trusted recent header, against which
+// a re-anchor proves the key record the chain holds.
 func VerifyHeaderWith(b *Bundle, trusted *TrustedHeader, height int64, opts Options) (*types.Header, error) {
 	if b == nil {
 		return nil, malformed("nil bundle")
@@ -72,6 +89,9 @@ func VerifyHeaderWith(b *Bundle, trusted *TrustedHeader, height int64, opts Opti
 	if opts.TrustingPeriod <= 0 || opts.MaxClockDrift < 0 {
 		return nil, malformed("invalid light client options")
 	}
+	if opts.EpochLength == 0 {
+		return nil, malformed("no epoch length is pinned")
+	}
 	if len(b.Reanchors) > 0 && trusted == nil {
 		return nil, ErrNoTrustedHeader
 	}
@@ -82,11 +102,16 @@ func VerifyHeaderWith(b *Bundle, trusted *TrustedHeader, height int64, opts Opti
 	if len(trustKey) != tower.PublicKeyBytes {
 		return nil, malformed("trust key is %d bytes, want %d", len(trustKey), tower.PublicKeyBytes)
 	}
+	// Bind every certificate's epoch to its height before any key is chosen.
+	certificates, err := decodeCertificates(b, opts.EpochLength)
+	if err != nil {
+		return nil, err
+	}
 	windows, err := keySchedule(b, trustKey, trusted, opts)
 	if err != nil {
 		return nil, err
 	}
-	certificate, err := certifiedAtOrAbove(b, windows, height)
+	certificate, err := certifiedAtOrAbove(b.ChainID, certificates, windows, height)
 	if err != nil {
 		return nil, err
 	}
@@ -207,11 +232,11 @@ func covering(windows []*window, epoch uint64) *window {
 	return nil
 }
 
-// certifiedAtOrAbove checks every certificate and returns the first at or
-// above height.
-func certifiedAtOrAbove(b *Bundle, windows []*window, height int64) (*tower.Certificate, error) {
-	var chosen *tower.Certificate
-	var prevEpoch, prevHeight uint64
+// decodeCertificates decodes the certificates and checks that each is of
+// block epoch*epochLength, as the chain admits them (tower_execution.rs), and
+// that they run in strictly increasing epoch order.
+func decodeCertificates(b *Bundle, epochLength uint64) ([]tower.Certificate, error) {
+	out := make([]tower.Certificate, 0, len(b.Certificates))
 	for i, s := range b.Certificates {
 		raw, err := decodeHex("certificate", s)
 		if err != nil {
@@ -221,18 +246,33 @@ func certifiedAtOrAbove(b *Bundle, windows []*window, height int64) (*tower.Cert
 		if err != nil {
 			return nil, malformed("certificate %d: %v", i, err)
 		}
+		hi, block := bits.Mul64(c.Epoch, epochLength)
+		if hi != 0 || block != c.Height {
+			return nil, fmt.Errorf("%w: certificate %d is for epoch %d at height %d, not epoch times %d",
+				ErrCertificateHeight, i, c.Epoch, c.Height, epochLength)
+		}
 		if c.Height == 0 || c.Height > math.MaxInt64 {
 			return nil, malformed("certificate %d: height %d", i, c.Height)
 		}
-		if i > 0 && (c.Epoch <= prevEpoch || c.Height <= prevHeight) {
-			return nil, malformed("certificates are not in strictly increasing epoch and height order")
+		if i > 0 && c.Epoch <= out[i-1].Epoch {
+			return nil, malformed("certificates are not in strictly increasing epoch order")
 		}
-		prevEpoch, prevHeight = c.Epoch, c.Height
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+// certifiedAtOrAbove checks every certificate's key and signature and
+// returns the first at or above height.
+func certifiedAtOrAbove(chainID string, certificates []tower.Certificate, windows []*window, height int64) (*tower.Certificate, error) {
+	var chosen *tower.Certificate
+	for i := range certificates {
+		c := certificates[i]
 		w := covering(windows, c.Epoch)
 		if w == nil || w.id != c.KeyID {
 			return nil, fmt.Errorf("%w: certificate for epoch %d is not by the key in force", ErrKeySchedule, c.Epoch)
 		}
-		msg, err := tower.CertificateMessage(b.ChainID, c)
+		msg, err := tower.CertificateMessage(chainID, c)
 		if err != nil {
 			return nil, malformed("certificate: %v", err)
 		}

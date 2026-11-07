@@ -87,7 +87,7 @@ func TestTowerVerifyPrintsTheHeaderHash(t *testing.T) {
 	bundle, headers, id := towerBundle(t)
 	path := writeJSON(t, bundle)
 	var out bytes.Buffer
-	if err := run([]string{"tower", "--bundle", path, "--height", "2", "--trust-key-id", hex.EncodeToString(id[:])}, &out); err != nil {
+	if err := run([]string{"tower", "--bundle", path, "--height", "2", "--trust-key-id", hex.EncodeToString(id[:]), "--epoch-length", "4"}, &out); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := out.String(), hex.EncodeToString(headers[1].Hash())+"\n"; got != want {
@@ -116,7 +116,7 @@ func TestTowerVerifyRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for name, args := range map[string][]string{
+	cases := map[string][]string{
 		"no pin":            {"tower", "--bundle", good, "--height", "2"},
 		"other pin":         {"tower", "--bundle", good, "--height", "2", "--trust-key-id", other},
 		"short pin":         {"tower", "--bundle", good, "--height", "2", "--trust-key-id", "abcd"},
@@ -130,7 +130,15 @@ func TestTowerVerifyRejects(t *testing.T) {
 		"missing trusted":   {"tower", "--bundle", reanchored, "--height", "2", "--trust-key-id", pin, "--trusted", filepath.Join(t.TempDir(), "none")},
 		"positional":        {"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "extra"},
 		"bad trusting time": {"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "--trusting-period", "0s"},
-	} {
+	}
+	for name, args := range cases {
+		cases[name] = append(args, "--epoch-length", "4")
+	}
+	// R25: the epoch length is required and pinned by the caller.
+	cases["no epoch length"] = []string{"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin}
+	cases["zero epoch length"] = []string{"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "--epoch-length", "0"}
+	cases["other epoch length"] = []string{"tower", "--bundle", good, "--height", "2", "--trust-key-id", pin, "--epoch-length", "2"}
+	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
 			var out bytes.Buffer
 			if err := run(args, &out); err == nil {
@@ -142,7 +150,7 @@ func TestTowerVerifyRejects(t *testing.T) {
 		})
 	}
 	// The re-anchor refusal names the missing trusted header.
-	if err := run([]string{"tower", "--bundle", reanchored, "--height", "2", "--trust-key-id", pin}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "trusted header") {
+	if err := run([]string{"tower", "--bundle", reanchored, "--height", "2", "--trust-key-id", pin, "--epoch-length", "4"}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "trusted header") {
 		t.Fatalf("re-anchor without --trusted: %v", err)
 	}
 }

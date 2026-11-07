@@ -160,11 +160,14 @@ func TestTowerExportBuildsAVerifiableBundle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if bundle.EpochLength != 4 {
+		t.Fatalf("bundle epoch length %d", bundle.EpochLength)
+	}
 	if len(bundle.Certificates) != 2 || len(bundle.Rotations) != 1 || len(bundle.Headers) != 7 || len(bundle.Reanchors) != 0 {
 		t.Fatalf("bundle: %d certificates, %d rotations, %d headers", len(bundle.Certificates), len(bundle.Rotations), len(bundle.Headers))
 	}
 	for h := int64(2); h <= 8; h++ {
-		got, err := towerlight.VerifyHeader(bundle, nil, h)
+		got, err := towerlight.VerifyHeaderWith(bundle, nil, h, towerlight.Options{TrustingPeriod: time.Hour, EpochLength: 4})
 		if err != nil {
 			t.Fatalf("height %d: %v", h, err)
 		}

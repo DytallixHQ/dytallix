@@ -109,7 +109,8 @@ func exportTower(ctx context.Context, chain towerChain, headers headerReader, ch
 	if status.LastCertifiedEpoch == nil {
 		return nil, errors.New("the chain has certified no epoch yet")
 	}
-	bundle := &towerlight.Bundle{ChainID: chainID, TrustKeyHex: hex.EncodeToString(trustKey)}
+	// The epoch length is written for the operator; a verifier pins its own.
+	bundle := &towerlight.Bundle{ChainID: chainID, TrustKeyHex: hex.EncodeToString(trustKey), EpochLength: status.EpochLength}
 	first := (uint64(from) + status.EpochLength - 1) / status.EpochLength
 	var certified uint64
 	var keys [][32]byte
@@ -152,8 +153,11 @@ func exportTower(ctx context.Context, chain towerChain, headers headerReader, ch
 		}
 		bundle.Headers = append(bundle.Headers, towerlight.HeaderEntry{Height: h, HeaderProtoHex: encoded})
 	}
+	// A self-check with the chain's reported epoch length.
+	opts := towerlight.DefaultOptions()
+	opts.EpochLength = status.EpochLength
 	for _, h := range []int64{from, to} {
-		if _, err := towerlight.VerifyHeader(bundle, nil, h); err != nil {
+		if _, err := towerlight.VerifyHeaderWith(bundle, nil, h, opts); err != nil {
 			return nil, fmt.Errorf("the exported bundle does not verify header %d: %w", h, err)
 		}
 	}
@@ -356,6 +360,6 @@ func runTower(home, rpcURL, out, trustKeyHex string, from, to int64) error {
 	return json.NewEncoder(os.Stdout).Encode(map[string]any{
 		"version": exportVersion, "chain_id": genesis.ChainID, "from": from, "to": to,
 		"trust_key_id": hex.EncodeToString(id[:]), "certificates": len(bundle.Certificates),
-		"rotations": len(bundle.Rotations), "headers": len(bundle.Headers),
+		"rotations": len(bundle.Rotations), "headers": len(bundle.Headers), "epoch_length": bundle.EpochLength,
 	})
 }

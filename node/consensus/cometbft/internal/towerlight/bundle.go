@@ -45,6 +45,9 @@ type Bundle struct {
 	Certificates []string      `json:"certificates"`
 	Headers      []HeaderEntry `json:"headers"`
 	Reanchors    []Reanchor    `json:"reanchors"`
+	// EpochLength is the exporter's report of the chain's epoch length, for
+	// the operator. The verifier ignores it and uses Options.EpochLength.
+	EpochLength uint64 `json:"epoch_length,omitempty"`
 }
 
 // HeaderEntry is one protobuf-encoded header.
@@ -87,6 +90,9 @@ var (
 	ErrKeySchedule = errors.New("towerlight: key schedule")
 	// ErrSignature is a certificate or rotation whose signature fails.
 	ErrSignature = errors.New("towerlight: signature")
+	// ErrCertificateHeight is a certificate whose height is not its epoch
+	// times the pinned epoch length, or overflows (Ruling R25).
+	ErrCertificateHeight = errors.New("towerlight: certificate height is not epoch times epoch length")
 	// ErrNoCertificate means no certificate is at or above the target height.
 	ErrNoCertificate = errors.New("towerlight: no certificate at or above the target height")
 	// ErrHashChain is a header missing from, or breaking, the chain from the
