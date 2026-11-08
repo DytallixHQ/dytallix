@@ -1651,6 +1651,9 @@ pub enum QueryRequest<'a> {
     /// The checkpoint tower's progress, key and evidence horizon (Towers
     /// plan 1, Task 6).
     TowerStatus,
+    /// The committee key schedule: current and pending key ids, their first
+    /// epochs, the re-anchor floor and the key age bound.
+    TowerKeys,
     /// The stored certificate for an epoch.
     TowerCertificate(u64),
     /// The stored rotation that introduced the key with this id, lowercase hex.
@@ -7203,6 +7206,7 @@ impl ConsensusApplication {
             QueryRequest::EmergencyReceipt(id) => self.query_emergency_receipt_validated(id)?,
             QueryRequest::StateProof(key) => self.query_state_proof_validated(key, info.height)?,
             QueryRequest::TowerStatus => self.query_tower_status_validated()?,
+            QueryRequest::TowerKeys => self.query_tower_keys_validated()?,
             QueryRequest::TowerCertificate(epoch) => {
                 self.query_tower_certificate_validated(epoch)?
             }
@@ -7252,6 +7256,28 @@ impl ConsensusApplication {
             "epoch_length": tower.epoch_length,
             "evidence_horizon_blocks": horizon.map(|(blocks, _)| blocks),
             "evidence_horizon_seconds": horizon.map(|(_, seconds)| seconds),
+        }))
+    }
+    /// The committee key schedule on committed state, so a certifier can
+    /// pick the key admission selects for an epoch without reading raw
+    /// state: the pending key from its effective epoch on, else the current
+    /// key; a key certifies epochs from its effective epoch to that epoch
+    /// plus `max_key_age_epochs`, exclusive. Before block 1 the configured
+    /// initial key reads, as admission sees it.
+    fn query_tower_keys_validated(&self) -> Result<serde_json::Value> {
+        use dytallix_protocol_types::tower::key_id;
+        let tower = self.tower_config()?;
+        let view = crate::tower_state::TowerView::committed(&self.storage);
+        let keys = crate::tower_execution::keys_or_initial(&view, tower)?;
+        Ok(serde_json::json!({
+            "current_key_id_hex": hex::encode(key_id(&keys.current)),
+            "current_effective_epoch": keys.current_effective_epoch,
+            "floor_epoch": keys.floor_epoch,
+            "pending": keys.pending.as_ref().map(|(key, from)| serde_json::json!({
+                "key_id_hex": hex::encode(key_id(key)),
+                "effective_epoch": from,
+            })),
+            "max_key_age_epochs": tower.max_key_age_epochs,
         }))
     }
     /// The encoded certificate stored for `epoch`, or null.

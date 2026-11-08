@@ -69,6 +69,7 @@ enum QueryPath<'a> {
     Proposal(u64),
     Vote(u64, &'a str),
     TowerStatus,
+    TowerKeys,
     TowerCertificate(u64),
     TowerRotation(&'a str),
 }
@@ -100,6 +101,7 @@ fn query_path(path: &str) -> Result<QueryPath<'_>> {
         "/ordinary/profile_v3" => Ok(QueryPath::GovernanceProfile),
         "/staking/validators" => Ok(QueryPath::Validators),
         "/tower/status" => Ok(QueryPath::TowerStatus),
+        "/tower/keys" => Ok(QueryPath::TowerKeys),
         _ if path.starts_with("/tower/certificate/") => Ok(QueryPath::TowerCertificate(
             canonical_decimal(
                 path.strip_prefix("/tower/certificate/").unwrap(),
@@ -385,6 +387,7 @@ fn handle(
                 QueryPath::Proposal(id) => QueryRequest::Proposal(id),
                 QueryPath::Vote(id, voter) => QueryRequest::Vote(id, voter),
                 QueryPath::TowerStatus => QueryRequest::TowerStatus,
+                QueryPath::TowerKeys => QueryRequest::TowerKeys,
                 QueryPath::TowerCertificate(epoch) => QueryRequest::TowerCertificate(epoch),
                 QueryPath::TowerRotation(id) => QueryRequest::TowerRotation(id),
             };
@@ -1028,11 +1031,12 @@ mod transport_tests {
             QueryPath::Proposal(_) => "Proposal",
             QueryPath::Vote(..) => "Vote",
             QueryPath::TowerStatus => "TowerStatus",
+            QueryPath::TowerKeys => "TowerKeys",
             QueryPath::TowerCertificate(_) => "TowerCertificate",
             QueryPath::TowerRotation(_) => "TowerRotation",
         }
     }
-    const VARIANTS: [&str; 15] = [
+    const VARIANTS: [&str; 16] = [
         "Status",
         "OrdinaryProfile",
         "GovernanceProfile",
@@ -1046,6 +1050,7 @@ mod transport_tests {
         "Proposal",
         "Vote",
         "TowerStatus",
+        "TowerKeys",
         "TowerCertificate",
         "TowerRotation",
     ];
@@ -1097,6 +1102,7 @@ mod transport_tests {
             query_path("/tower/status").unwrap(),
             QueryPath::TowerStatus
         );
+        assert_eq!(query_path("/tower/keys").unwrap(), QueryPath::TowerKeys);
         assert_eq!(
             query_path("/tower/certificate/0").unwrap(),
             QueryPath::TowerCertificate(0)
@@ -1112,6 +1118,7 @@ mod transport_tests {
         );
         for bad in [
             "/tower/status/",
+            "/tower/keys/",
             "/tower/certificate/",
             "/tower/certificate/01",
             "/tower/certificate/+1",

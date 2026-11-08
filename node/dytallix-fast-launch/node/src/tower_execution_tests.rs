@@ -1237,6 +1237,49 @@ fn status_query_reports_progress() {
     });
 }
 
+fn tower_keys_view(
+    current: &Committee,
+    current_effective_epoch: u64,
+    pending: Option<(&Committee, u64)>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "current_key_id_hex": hex::encode(current.id()),
+        "current_effective_epoch": current_effective_epoch,
+        "floor_epoch": 0,
+        "pending": pending.map(|(key, from)| serde_json::json!({
+            "key_id_hex": hex::encode(key.id()),
+            "effective_epoch": from,
+        })),
+        "max_key_age_epochs": 4,
+    })
+}
+
+/// The key schedule follows a rotation: pending from its effective epoch,
+/// current once the new key certifies.
+#[test]
+fn keys_query_reports_schedule() {
+    let keys = |app: &ConsensusApplication| tower_query(app, QueryRequest::TowerKeys).unwrap();
+    each_kind(4, 11, |f, app| {
+        assert_eq!(keys(app), tower_keys_view(&f.committee, 0, None));
+        accepted(&commit(app, vec![rot(f.rotation(2))])[0]);
+        assert_eq!(
+            keys(app),
+            tower_keys_view(&f.committee, 0, Some((&f.next, 2)))
+        );
+        accepted(&commit(app, vec![cert(f.certificate(1))])[0]);
+        advance(app, 21);
+        accepted(&commit(app, vec![cert(f.certificate_by(&f.next, 2, 2))])[0]);
+        assert_eq!(keys(app), tower_keys_view(&f.next, 2, None));
+    });
+    // Before block 1 the configured initial key reads.
+    for kind in KINDS {
+        let f = Fixture::new(kind, 4);
+        let dir = tempfile::tempdir().unwrap();
+        let app = f.chain(&dir, 0);
+        assert_eq!(keys(&app), tower_keys_view(&f.committee, 0, None));
+    }
+}
+
 /// Before block 1 writes the tower's records, the initial values read.
 #[test]
 fn status_query_reports_initial_values_before_block_one() {
@@ -1319,6 +1362,7 @@ fn queries_inactive_without_tower() {
         let id = "ab".repeat(32);
         for request in [
             QueryRequest::TowerStatus,
+            QueryRequest::TowerKeys,
             QueryRequest::TowerCertificate(1),
             QueryRequest::TowerRotation(&id),
         ] {

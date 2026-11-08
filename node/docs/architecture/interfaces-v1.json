@@ -374,6 +374,35 @@
       ]
     },
     {
+      "id": "abci-query-tower-keys",
+      "group": "abci_query",
+      "exposure": "external",
+      "path": "/tower/keys",
+      "variant": "TowerKeys",
+      "format": "JSON: current_key_id_hex (lowercase hex), current_effective_epoch, floor_epoch, pending (null, or {key_id_hex, effective_epoch}) and max_key_age_epochs. The key admission selects for an epoch is the pending key from its effective epoch on, else the current key; a key certifies from its effective epoch up to that epoch plus max_key_age_epochs, exclusive. Error containing tower inactive on a chain without a tower section.",
+      "version": {
+        "none": "Fixed JSON field set of the checkpoint tower (Towers plan 1); a change adds a new path."
+      },
+      "source": {
+        "file": "node/dytallix-fast-launch/node/src/consensus_settlement.rs",
+        "symbol": "fn query_tower_keys_validated("
+      },
+      "tests": [
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "keys_query_reports_schedule"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/tower_execution_tests.rs",
+          "name": "queries_inactive_without_tower"
+        },
+        {
+          "file": "node/dytallix-fast-launch/node/src/bin/consensus_stdio.rs",
+          "name": "tower_query_paths_require_canonical_identifiers"
+        }
+      ]
+    },
+    {
       "id": "abci-query-tower-certificate",
       "group": "abci_query",
       "exposure": "external",
