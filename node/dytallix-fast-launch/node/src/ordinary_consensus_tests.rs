@@ -4467,6 +4467,21 @@ mod governance {
         }
         assert!(!tower_status(&app).frozen);
         assert_eq!(tower_keys(&app).floor_epoch, 2);
+        // The public schedule query reads that floor (epoch after the last
+        // certified, 1), distinct from 0 and from the new key's epoch, 3.
+        let (_, view) = app
+            .query_at(crate::consensus_settlement::QueryRequest::TowerKeys, 0)
+            .unwrap();
+        assert_eq!(
+            view,
+            serde_json::json!({
+                "current_key_id_hex": hex::encode(key_id(&next.public)),
+                "current_effective_epoch": 3,
+                "floor_epoch": 2,
+                "pending": null,
+                "max_key_age_epochs": f.config.tower.as_ref().unwrap().max_key_age_epochs,
+            })
+        );
         assert_eq!(
             tower_span(&app, &initial),
             Some(KeySpan { schema: 1, effective_epoch: 0, until_epoch: Some(2) })
