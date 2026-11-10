@@ -11,8 +11,10 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 import unittest.mock
+from unittest import mock
 
 import attacks
+import load
 import endpoints
 import faults
 import launch_dashboard
@@ -165,7 +167,8 @@ class Summarize(unittest.TestCase):
         # With the quick faults, one cumulative summary.
         both = summarize(record([row('partition', 20)]), recoveries=[host_loss(600)])
         self.assertEqual([k['id'] for k in both['kpis']], ['campaign.faults.network_heal',
-                                                           'campaign.faults.validator_host'])
+                                                           'campaign.faults.validator_host',
+                                                           'campaign.network.attempts', 'campaign.network.successes'])
 
     def test_a_drill_record_must_verify_against_the_approved_objective(self):
         with self.assertRaisesRegex(results.Failed, 'restore drill record does not verify.*not the approved'):
@@ -179,7 +182,7 @@ class Summarize(unittest.TestCase):
         del unfinished['instants']['caught_up_at']
         raw = json.dumps(restore_drill.build('dytallix-staging-2', NATIVE, unfinished,
                                              restore_drill.approved_target())).encode()
-        with self.assertRaisesRegex(results.Failed, 'no recovery or attack for a campaign KPI'):
+        with self.assertRaisesRegex(results.Failed, 'no recovery, attack, load run or fault alerts for a campaign KPI'):
             summarize(restores=[raw])
 
     def test_the_attack_family_counts_its_fewest_type_and_every_success(self):
@@ -240,7 +243,7 @@ class Summarize(unittest.TestCase):
             results.summarize_campaign([], NATIVE, ENGINE, TIMINGS, RELEASE, COMMIT, attack_files=[(raw, rows + b'{}\n')])
 
     def test_a_summary_needs_a_result_kpi_and_a_fault_recovery(self):
-        with self.assertRaisesRegex(results.Failed, 'no recovery or attack for a campaign KPI'):
+        with self.assertRaisesRegex(results.Failed, 'no recovery, attack, load run or fault alerts for a campaign KPI'):
             summarize(record([row('latency', 9)]))
         summary = summarize(record([row('partition', 20)]))
         summary['kpis'][0]['id'] = 'plan.d14_q02.approval'
@@ -328,3 +331,143 @@ class SignAndRead(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Performance(unittest.TestCase):
+    """campaign.performance from the load runs' evidence (load runs only)."""
+
+    def load_record(self, per_block=1, interval=5, heights=6, late=0):
+        import test_load
+        rows = [test_load.tx_row('run', 'send_drt', block=11, submit=10) for _ in range(per_block)]
+        rows += [test_load.tx_row('run', 'send_drt', block=14, submit=10) for _ in range(late)]
+        raw = load.rows_jsonl(rows)
+        ledger = load.ledger(rows, 10, 10)
+        charged = sum(int(e['charge_udrt']) for e in ledger['entries'])
+        times = {str(10 + h): f'2026-11-09T00:{(h * interval) // 60:02d}:{(h * interval) % 60:02d}Z'
+                 for h in range(heights)}
+        settings = dict(test_load.SETTINGS, max_refused=None)
+        record = load.evidence(test_load.CHAIN, settings, {}, raw, ledger, test_load.supply(0, 10),
+                               test_load.supply(charged, 16), times, {}, {}, '2026-11-09T00:00:00Z',
+                               '2026-11-09T01:00:00Z')
+        return json.dumps(record).encode(), raw
+
+    def kpis(self, loads):
+        return {k['id']: k for k in results.performance_kpis(*results.load_samples(loads)[:2])}
+
+    def test_a_short_run_records_values_in_progress(self):
+        found = self.kpis([self.load_record()])
+        self.assertEqual(found['campaign.performance.block_interval_p50']['value'], 5.0)
+        self.assertEqual({k['status'] for k in found.values()}, {'in_progress'})
+        self.assertEqual(found['campaign.performance.inclusion_within_2_blocks']['value'], 100.0)
+        self.assertEqual(found['campaign.performance.response_time_p99']['value'], 0.02)
+        self.assertTrue(all(k['target'] is None for k in found.values()))
+
+    def test_bounds_fail_at_once(self):
+        found = self.kpis([self.load_record(interval=7)])
+        self.assertEqual(found['campaign.performance.block_interval_p50']['status'], 'fail')
+        found = self.kpis([self.load_record(per_block=98, late=2)])
+        self.assertEqual(found['campaign.performance.inclusion_within_2_blocks']['status'], 'fail')
+
+    def test_half_capacity_and_a_day_pass(self):
+        found = self.kpis([self.load_record(per_block=95)])
+        self.assertEqual(found['campaign.performance.inclusion_within_2_blocks']['status'], 'pass')
+        self.assertEqual(found['campaign.performance.response_time_p99']['status'], 'pass')
+        with mock.patch.object(results, 'DAY_INTERVALS', 5):
+            found = self.kpis([self.load_record(per_block=95)])
+        for name in ('block_interval_p50', 'block_interval_p99', 'block_interval_p95'):
+            self.assertEqual(found[f'campaign.performance.{name}']['status'], 'pass', name)
+        self.assertEqual(found['campaign.performance.block_interval_p99_9']['status'], 'in_progress')
+
+    def test_samples_pool_over_runs_and_an_edited_run_is_refused(self):
+        a, b = self.load_record(), self.load_record(interval=4)
+        found = self.kpis([a, b])
+        self.assertEqual(found['campaign.performance.block_interval_p50']['samples'], 10)
+        record = json.loads(a[0])
+        record['summary']['inclusion']['within_2'] = 0
+        with self.assertRaises(results.Failed):
+            results.load_samples([(json.dumps(record).encode(), a[1])])
+
+    def test_the_kpis_pass_the_page_checks(self):
+        summary = {'schema': results.SCHEMA, 'scope': 'campaign', 'date': '2026-11-09',
+                   'kpis': list(self.kpis([self.load_record()]).values())}
+        self.assertEqual(results.summary_problems(summary), [])
+
+
+class Network(unittest.TestCase):
+    """campaign.network from the fault records' network scenarios; E03's
+    peer types count zero until its evidence is read (P01, 9 November 2026)."""
+
+    def scenario(self, name, **over):
+        base = row(name, 20)
+        base['effect'] = {'installed': True} if name == 'partition' else \
+            {'qdisc': 'netem delay 400ms'} if name in ('latency', 'loss') else \
+            {'closed': ['a:26656 b:1'], 'after': []}
+        base.update(over)
+        return base
+
+    def network(self, rows):
+        summary = summarize(record(rows))
+        return kpi(summary, 'campaign.network.attempts'), kpi(summary, 'campaign.network.successes')
+
+    def test_the_peer_types_keep_the_family_in_progress(self):
+        rows = [self.scenario(n) for n in results.NETWORK_FAULTS for _ in range(30)]
+        attempts, successes = self.network(rows)
+        self.assertEqual((attempts['status'], attempts['value'], attempts['target']), ('in_progress', 0, 30))
+        self.assertEqual((successes['value'], attempts['samples']), (0, 120))
+        # With E03's two types at 30 too, the family would pass.
+        refused = [r for r in rows]
+        with unittest.mock.patch.object(results, 'NETWORK_TYPES', results.NETWORK_FAULTS):
+            self.assertEqual(results.network_kpis(refused)[0]['status'], 'pass')
+
+    def test_lost_history_or_no_recovery_is_a_success(self):
+        _, successes = self.network([self.scenario('partition', recovered_height=90)])
+        self.assertEqual((successes['value'], successes['status']), (1, 'fail'))
+        lost = self.scenario('latency', recovered_at=None, recovered_height=None)
+        self.assertEqual(results.network_outcome(dict(lost, status='FAIL')), 'success')
+
+    def test_what_is_no_attempt(self):
+        self.assertIsNone(results.network_outcome(dict(self.scenario('loss'), status='INCONCLUSIVE')))
+        self.assertIsNone(results.network_outcome(dict(self.scenario('loss', effect={'qdisc': 'pfifo'}),
+                                                       status='FAIL')))
+        broken = self.scenario('peer_drop', command={'command': 'fault-peer-drop', 'args': {}, 'status': 'FAILED'})
+        self.assertIsNone(results.network_outcome(dict(broken, status='FAIL')))
+        # A slow recovery fails the fault KPI but is a refused attempt here.
+        self.assertEqual(results.network_outcome(dict(self.scenario('partition'), status='FAIL')), 'refused')
+
+    def test_a_process_kill_is_not_a_network_attempt(self):
+        attempts, _ = self.network([self.scenario('partition'), row('process_kill', 20)])
+        self.assertEqual(attempts['samples'], 1)
+
+
+class FaultAlerts(unittest.TestCase):
+    def alerts(self, **decided):
+        import fault_alerts
+        import test_fault_alerts
+        with unittest.mock.patch.dict(fault_alerts.EXPECTED, decided):
+            raw = json.dumps(test_fault_alerts.build()).encode()
+            return raw, results.summarize_campaign([], NATIVE, ENGINE, TIMINGS, RELEASE, COMMIT, alert_files=[raw])
+
+    def test_undecided_alerts_keep_the_kpi_in_progress_with_no_value(self):
+        _, summary = self.alerts()
+        self.assertEqual(kpi(summary, 'campaign.faults.alerts'),
+                         {'id': 'campaign.faults.alerts', 'status': 'in_progress', 'value': None, 'unit': '%',
+                          'samples': 0, 'target': None})
+        self.assertEqual(summary['date'], '2026-11-10')
+        self.assertEqual(summary['sources'][0]['tool'], 'fault_alerts')
+        self.assertEqual(results.summary_problems(summary), [])
+
+    def test_a_missed_alert_fails_and_all_raised_never_passes_yet(self):
+        import test_fault_alerts
+        _, summary = self.alerts(**test_fault_alerts.DECIDED)
+        found = kpi(summary, 'campaign.faults.alerts')
+        self.assertEqual((found['status'], found['value'], found['samples']), ('in_progress', 100.0, 4))
+        missed = results.alert_kpi(['PASS', 'FAIL', 'PASS', 'PASS'])
+        self.assertEqual((missed['status'], missed['value']), ('fail', 75.0))
+
+    def test_an_edited_alerts_record_is_refused(self):
+        raw, _ = self.alerts()
+        edited = json.loads(raw)
+        edited['faults'][1]['status'] = 'PASS'
+        with self.assertRaisesRegex(results.Failed, 'fault alerts record does not verify'):
+            results.summarize_campaign([], NATIVE, ENGINE, TIMINGS, RELEASE, COMMIT,
+                                       alert_files=[json.dumps(edited).encode()])

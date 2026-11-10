@@ -7,11 +7,11 @@
     "inputs": [
       {
         "path": "launch/simulations/DASHBOARD_DEFINITIONS.json",
-        "sha256": "5e5de9c3de06e2f54aaedee0a6371adcf6c04204d8224a4b4a0f2d262aad1268"
+        "sha256": "3b07bc03b973c2ad27f79670387fe7a4960e8e526a952906041f9598d377fa93"
       },
       {
         "path": ".github/workflows/host-install.yml",
-        "sha256": "f99d2e07aea40707e659aee95124d17a92b98d851c1cb629c5def4bb128a5a76"
+        "sha256": "c0274997a0f5952ee066ab4492dd3bdd317c0607ebb0f09d7de2e8cc9f2e8bd4"
       },
       {
         "path": "launch/simulations/results/campaign/2026-11-03.json",
@@ -44,8 +44,8 @@
   ],
   "project": {
     "since": "2026-09-26",
-    "commits_at_as_of": 563,
-    "approval_records": 81
+    "commits_at_as_of": 566,
+    "approval_records": 93
   },
   "phases": [
     {
@@ -233,6 +233,12 @@
       "phase": "campaign",
       "name": "Endpoint and RPC",
       "summary": "Oversized bodies, connection floods beyond the limits, slow clients, invalid handshakes, methods outside the allowlist."
+    },
+    {
+      "id": "floods",
+      "phase": "campaign",
+      "name": "Floods",
+      "summary": "Transaction floods past the admission queue bound and request floods over the client channel."
     },
     {
       "id": "network",
@@ -458,7 +464,7 @@
       "threshold": "Built and passing in the CI staging network",
       "unit": null,
       "status": "in_progress",
-      "value": "Built and proven in the CI staging network; still to come: request and transaction floods, with the load machines (R03)",
+      "value": "Built and proven in the CI staging network; still to come: request and transaction floods on the real hosts, with the load machines (R03); built in CI, P01 9 November 2026",
       "evidence_url": "https://github.com/DytallixHQ/dytallix/pull/64",
       "updated": "2026-11-02"
     },
@@ -472,7 +478,7 @@
       "threshold": "Built and passing in the CI staging network",
       "unit": null,
       "status": "in_progress",
-      "value": "Built and proven in the CI staging network; still to come: host loss",
+      "value": "Built and proven in the CI staging network; still to come: host loss on the real hosts (the provider's power path; built in CI, P01 9 November 2026)",
       "evidence_url": "https://github.com/DytallixHQ/dytallix/pull/78",
       "updated": "2026-11-02"
     },
@@ -528,7 +534,7 @@
       "threshold": "Built and passing in the CI staging network",
       "unit": null,
       "status": "in_progress",
-      "value": "Built and proven in the CI staging network; still to come: each step's time recorded at the real hosts' consoles",
+      "value": "Built and proven in the CI staging network; still to come: its first run on the staging hosts, each step timed at their consoles",
       "evidence_url": "https://github.com/DytallixHQ/dytallix/pull/69",
       "updated": "2026-10-28"
     },
@@ -755,6 +761,35 @@
       "group": "endpoint_rpc",
       "name": "Endpoint and RPC: successes",
       "measures": "Attempts that the chain accepted or that changed state when it should not have.",
+      "why": "Any success is a defect, fixed before the release freeze. Details are published only after the fix.",
+      "threshold": "0",
+      "unit": "count",
+      "status": "planned",
+      "value": null,
+      "evidence_url": "https://github.com/DytallixHQ/dytallix/blob/main/node/docs/mainnet/launch-rehearsals.md#statistical-campaign-staging",
+      "updated": "2026-10-11"
+    },
+    {
+      "id": "campaign.floods.attempts",
+      "phase": "campaign",
+      "group": "floods",
+      "name": "Floods: attempts",
+      "measures": "Attempts made per flood type. Covers: Transaction floods past the admission queue bound and request floods over the client channel.",
+      "why": "Each flood is a heavy run; 10 repetitions each show consistent behavior (P01, 9 November 2026).",
+      "threshold": "10 per flood type",
+      "unit": "count",
+      "target": 10,
+      "status": "planned",
+      "value": null,
+      "evidence_url": "https://github.com/DytallixHQ/dytallix/blob/main/node/docs/mainnet/launch-rehearsals.md#statistical-campaign-staging",
+      "updated": "2026-10-11"
+    },
+    {
+      "id": "campaign.floods.successes",
+      "phase": "campaign",
+      "group": "floods",
+      "name": "Floods: successes",
+      "measures": "Floods that evicted an admitted transaction, overfilled the queue or kept an honest client from being served.",
       "why": "Any success is a defect, fixed before the release freeze. Details are published only after the fix.",
       "threshold": "0",
       "unit": "count",

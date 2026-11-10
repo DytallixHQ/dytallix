@@ -5,8 +5,10 @@ public result summaries the launch page shows, and signs them with the
 results key.
 
   results.py summarize campaign [--faults FILE ...] [--restores FILE ...] [--recoveries FILE ...] \
-      [--attacks FILE ...] \
+      [--attacks FILE ...] [--loads EVIDENCE ...] [--alerts FILE ...] \
       --genesis NATIVE_GENESIS --engine-genesis ENGINE_GENESIS --release BUILD_RECORD.json --commit SHA [--root DIR]
+  results.py summarize staging --hosts FILE --staging STAGING.json --recovery T9_EVIDENCE.json \
+      --genesis NATIVE_GENESIS [--root DIR]
   results.py sign --cli DYTALLIX --home DIR SUMMARY
   results.py verify --cli DYTALLIX SUMMARY [SUMMARY ...]
 
@@ -42,8 +44,8 @@ against 8 hours. They follow the same rules with 3 repetitions (the plan's
 "3 to 5 times" per heavy fault, at its lower end).
 
 The attack campaign's records (attacks.py, the transaction family;
-endpoints.py, the endpoint and RPC family; root_controls.py, staking.py and
-governance.py) each come with their rows beside
+endpoints.py, the endpoint and RPC family; root_controls.py, staking.py,
+governance.py and account_recovery.py) each come with their rows beside
 them (FILE.json and FILE.jsonl) and are re-verified against the genesis
 files. Each attack type's attempts (refused for its
 reason) are summed over every record to date: campaign.transactions.attempts
@@ -52,8 +54,60 @@ counts zero, and passes at the approved count (3,000; 30 for endpoint_rpc);
 and campaign.transactions.successes is every attempt the node admitted (for
 endpoint_rpc, every attempt a listener served; for staking and governance,
 every attempt the chain accepted or that changed what it must not), failing at one. A record with a refusal for another reason is not published: the
-type's reason is fixed and the type run again. Runs, checkpoints,
-performance and endurance follow.
+type's reason is fixed and the type run again.
+
+The performance KPIs come from the load runs' evidence (load.py run, T3,
+each EVIDENCE with its transactions.jsonl beside it; P01, 9 November 2026,
+launch/approvals/P01_T06_PERFORMANCE_SOURCES_2026-11-09.json), re-verified with
+load.verify; load runs only, so every sample is outside injected faults.
+The samples are pooled over every run to date, never averaged: the block
+intervals between consecutive committed headers, each committed run
+transaction's inclusion delay in blocks, and each offline broadcast's
+response time. The statuses:
+  - block_interval_p50 and _p99 fail over 6 s and 10 s (load.py's own
+    bounds) and pass at a day's intervals (17,280) within them; in progress
+    before that;
+  - block_interval_p95 passes, recorded, at a day's intervals; p99_9 stays
+    in progress, recorded over the endurance run, which follows;
+  - inclusion_within_2_blocks fails under 99% and passes at 99% or more once
+    a run held half capacity (a mean of at least 90 committed a block, half
+    of the approved about 180 basic Sends); in progress before that;
+  - response_time_p99 passes, recorded, once a run at half capacity gave
+    response times.
+A load run names its chain but not its genesis, so its source row has no
+genesis digest.
+
+The network family (campaign.network; P01, 9 November 2026,
+launch/approvals/P01_T06_NETWORK_SOURCES_2026-11-09.json) reads the same
+fault records: each latency, loss, partition and peer_drop scenario is one
+attempt of its type. One whose fault took hold and whose sentry caught back
+up with nothing lost is refused; one that lost finalized history or never
+recovered is a success (a defect). A scenario that is INCONCLUSIVE, or
+whose fault did not run or had no effect, is no attempt. Wrong-key and
+malformed peers come from the E03 runner and count zero until its evidence
+is read, so the family's attempts (the fewest over its types) stay in
+progress until then. Runs, checkpoints and endurance
+follow.
+
+Fault alerts (campaign.faults.alerts; P01, 9 November 2026,
+launch/approvals/P01_T05_FAULT_ALERTS_2026-11-09.json) come from the fault
+alerts records (fault_alerts.py), re-verified against the native genesis:
+each in-scope fault is one sample, its value the share of conclusive
+samples that raised their alert and resolved it. It fails at one fault
+that did not; it never passes yet, since which alert each fault must raise
+and how many repetitions the KPI needs are not decided.
+
+The staging summary of staging.hosts.ready is built ahead of its approval:
+launch/approvals/P01_T06_STAGING_HOSTS_EVIDENCE_2026-11-10.json leaves the
+results path unset (P01, 10 November 2026). It reads one
+staging hosts record (staging_hosts.py), re-verified against the chain's
+STAGING.json, the native genesis and the T9 validator recovery record it
+binds. Its value is the hosts whose host_install.py verify exited 0, of 2.
+It fails once the record fails, passes once it passes, and is in progress
+while a reading is missing. Only the count, the two records' digests and
+the chain leave the evidence: no country, region, address or host name. It
+is written as launch/simulations/results/staging/DATE.json, DATE the day of
+the sentry's verify.
 
 sign signs a summary with the results key, whose keystore's active wallet
 must be launch-results with the newest public key in RESULTS_KEY.json, over
@@ -73,15 +127,20 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import account_recovery  # noqa: E402
 import attacks  # noqa: E402
 import endpoints  # noqa: E402
+import floods  # noqa: E402
+import fault_alerts  # noqa: E402
 import faults  # noqa: E402
 import governance  # noqa: E402
 import launch_dashboard  # noqa: E402
+import load  # noqa: E402
 import recovery  # noqa: E402
 import restore_drill  # noqa: E402
 import root_controls  # noqa: E402
 import staging_command  # noqa: E402
+import staging_hosts  # noqa: E402
 import staking  # noqa: E402
 
 ROOT = launch_dashboard.ROOT
@@ -99,14 +158,25 @@ SHA256 = re.compile(r'[0-9a-f]{64}')
 FAULT_KPIS = {'partition': ('campaign.faults.network_heal', 'fault_recovery_target_seconds'),
               'validator_restart': ('campaign.faults.validator_restart', 'validator_restart_target_seconds')}
 QUICK_REPETITIONS = 30
+# The performance KPIs (load runs only): load.py's own block interval
+# bounds, a day of 5-second blocks, and half the approved capacity of about
+# 180 basic Sends a block.
+DAY_INTERVALS = 17280
+HALF_CAPACITY_PER_BLOCK = 90
+INCLUSION_SHARE = 0.99
+# The network family's types: the fault injector's four network scenarios,
+# and E03's two peer cases, which count zero until E03's evidence is read.
+NETWORK_FAULTS = ('latency', 'loss', 'partition', 'peer_drop')
+NETWORK_TYPES = NETWORK_FAULTS + ('wrong_key_peer', 'malformed_peer')
 # A heavy fault's campaign KPI, its evidence tool and the instants its time
 # runs between.
 HEAVY_KPIS = {'restore': ('campaign.faults.sentry_rebuild', restore_drill, 'caught_up_at'),
               'recovery': ('campaign.faults.validator_host', recovery, 'first_block_after_halt_at')}
 HEAVY_REPETITIONS = 3
+ALERTS_KPI = 'campaign.faults.alerts'
 # An attack family's evidence tool.
 ATTACK_FAMILIES = {'transactions': attacks, 'endpoint_rpc': endpoints, 'root_controls': root_controls,
-                   'staking': staking, 'governance': governance}
+                   'staking': staking, 'governance': governance, 'recovery': account_recovery, 'floods': floods}
 
 
 class Failed(Exception):
@@ -208,18 +278,133 @@ def attack_records(files, genesis_bytes, engine_genesis_bytes):
     return families, sources, days
 
 
+def load_samples(files):
+    """Each (evidence, transactions) pair re-verified; the pooled samples,
+    whether a run held half capacity, the sources and the days."""
+    pooled = {'intervals': [], 'delays': [], 'response_s': []}
+    half, sources, days = False, [], []
+    for raw, rows_bytes in files:
+        record = json.loads(raw)
+        try:
+            status = load.verify(record, rows_bytes)
+        except (load.Failed, KeyError, TypeError, ValueError) as error:
+            raise Failed(f'a load record does not verify: {error}')
+        rows = [json.loads(line) for line in rows_bytes.splitlines() if line.strip()]
+        times = sorted((int(h), load.header_seconds(t)) for h, t in record['block_times'].items())
+        pooled['intervals'] += [b[1] - a[1] for a, b in zip(times, times[1:]) if b[0] == a[0] + 1]
+        pooled['delays'] += [r['block_height'] - r['submit_height'] for r in rows if r['phase'] == 'run'
+                             and r['status'] == 'committed' and r['submit_height'] is not None]
+        pooled['response_s'] += [r['broadcast_ms'] / 1000 for r in rows
+                                 if r['path'] == 'offline' and r['broadcast_ms'] is not None]
+        mean = record['summary']['throughput']['per_block_mean']
+        half = half or (mean is not None and mean >= HALF_CAPACITY_PER_BLOCK)
+        sources.append({'tool': 'load', 'sha256': digest(raw), 'chain_id': record['chain_id'],
+                        'native_genesis_sha256': None, 'status': status})
+        days.append(day(record['finished']))
+    return pooled, half, sources, days
+
+
+def performance_kpis(pooled, half):
+    """The campaign.performance KPIs from the pooled load samples."""
+    def row(name, status, value, unit, samples):
+        return {'id': f'campaign.performance.{name}', 'status': status,
+                'value': None if value is None else round(value, 3), 'unit': unit, 'samples': samples, 'target': None}
+
+    intervals, delays, response = pooled['intervals'], pooled['delays'], pooled['response_s']
+    out = []
+    if intervals:
+        n, day_long = len(intervals), len(intervals) >= DAY_INTERVALS
+        for name, fraction, bound in (('block_interval_p50', 0.50, load.BLOCK_INTERVAL_P50_S),
+                                      ('block_interval_p99', 0.99, load.BLOCK_INTERVAL_P99_S)):
+            value = load.percentile(intervals, fraction)
+            out.append(row(name, 'fail' if value > bound else 'pass' if day_long else 'in_progress', value, 's', n))
+        out.append(row('block_interval_p95', 'pass' if day_long else 'in_progress',
+                       load.percentile(intervals, 0.95), 's', n))
+        out.append(row('block_interval_p99_9', 'in_progress', load.percentile(intervals, 0.999), 's', n))
+    if delays:
+        share = sum(d <= 2 for d in delays) / len(delays)
+        status = 'fail' if share < INCLUSION_SHARE else 'pass' if half else 'in_progress'
+        out.append(row('inclusion_within_2_blocks', status, 100 * share, '%', len(delays)))
+    if response:
+        out.append(row('response_time_p99', 'pass' if half else 'in_progress', load.percentile(response, 0.99), 's',
+                       len(response)))
+    return out
+
+
+def network_outcome(row):
+    """A network fault scenario as an attack attempt: 'refused', 'success'
+    or None (no attempt)."""
+    if row.get('status') == faults.INCONCLUSIVE or (row.get('command') or {}).get('status') != 'DONE':
+        return None
+    if not faults.effect_holds(faults.kind(row['name']), row.get('effect') or {}):
+        return None
+    recovered, baseline = row.get('recovered_height'), row.get('baseline_height')
+    if row.get('recovered_at') is None or not isinstance(recovered, int) or recovered < baseline:
+        return 'success'
+    return 'refused'
+
+
+def network_kpis(rows, root=ROOT):
+    """campaign.network's attempts (the fewest over its types) and
+    successes, from the fault records' network scenarios."""
+    refused, successes = {kind: 0 for kind in NETWORK_TYPES}, 0
+    for row in rows:
+        outcome = network_outcome(row)
+        if outcome == 'refused':
+            refused[row['name']] += 1
+        elif outcome == 'success':
+            successes += 1
+    defined = {k['id']: k for k in json.loads((Path(root) / launch_dashboard.DEFINITIONS).read_bytes())['kpis']}
+    target = defined['campaign.network.attempts']['target']
+    fewest = min(refused.values())
+    status = 'fail' if successes else 'pass' if fewest >= target else 'in_progress'
+    samples = sum(refused.values()) + successes
+    return [{'id': 'campaign.network.attempts', 'status': status, 'value': fewest, 'unit': 'count',
+             'samples': samples, 'target': target},
+            {'id': 'campaign.network.successes', 'status': status, 'value': successes, 'unit': 'count',
+             'samples': samples, 'target': None}]
+
+
+def alert_samples(files, genesis_bytes):
+    """Each fault alerts record re-verified; its conclusive faults' statuses,
+    the sources and the days."""
+    statuses, sources, days = [], [], []
+    for raw in files:
+        record = json.loads(raw)
+        try:
+            status = fault_alerts.verify(record, genesis_bytes)
+        except (fault_alerts.Failed, KeyError, TypeError) as error:
+            raise Failed(f'a fault alerts record does not verify: {error}')
+        statuses += [row['status'] for row in record['faults'] if row['status'] != faults.INCONCLUSIVE]
+        sources.append({'tool': 'fault_alerts', 'sha256': digest(raw), 'chain_id': record['chain_id'],
+                        'native_genesis_sha256': record['genesis']['native_genesis_sha256'], 'status': status})
+        days.append(day(record['finished']))
+    return statuses, sources, days
+
+
+def alert_kpi(statuses):
+    """campaign.faults.alerts: the share of conclusive faults that alerted
+    and resolved. A miss fails it; it stays in progress otherwise, since its
+    alerts and repetitions are not decided (no pass)."""
+    passed = sum(status == faults.PASS for status in statuses)
+    return {'id': ALERTS_KPI, 'status': 'fail' if faults.FAIL in statuses else 'in_progress',
+            'value': round(100 * passed / len(statuses), 1) if statuses else None, 'unit': '%',
+            'samples': len(statuses), 'target': None}
+
+
 def summarize_campaign(fault_files, genesis_bytes, engine_genesis_bytes, timings, release_record, commit,
-                       restore_files=(), recovery_files=(), attack_files=()):
+                       restore_files=(), recovery_files=(), attack_files=(), load_files=(), alert_files=()):
     """The campaign summary from every fault record and heavy fault drill
     record to date (cumulative)."""
     samples = {kpi: [] for kpi, _ in FAULT_KPIS.values()}
-    sources, days = [], []
+    sources, days, network = [], [], []
     for raw in fault_files:
         record = json.loads(raw)
         try:
             status = faults.verify(record, genesis_bytes, engine_genesis_bytes)
         except (faults.Failed, KeyError, TypeError) as error:
             raise Failed(f'a fault record does not verify: {error}')
+        network += [row for row in record['scenarios'] if row['name'] in NETWORK_FAULTS]
         for row in record['scenarios']:
             if row['name'] not in FAULT_KPIS:
                 continue
@@ -244,7 +429,13 @@ def summarize_campaign(fault_files, genesis_bytes, engine_genesis_bytes, timings
     families, found, attack_days = attack_records(attack_files, genesis_bytes, engine_genesis_bytes)
     sources += found
     days += attack_days
-    require(days, 'the evidence holds no recovery or attack for a campaign KPI')
+    pooled, half, found, load_days = load_samples(load_files)
+    sources += found
+    days += load_days
+    alert_statuses, found, alert_days = alert_samples(alert_files, genesis_bytes)
+    sources += found
+    days += alert_days
+    require(days, 'the evidence holds no recovery, attack, load run or fault alerts for a campaign KPI')
     kpis = [kpi_row(kpi, samples[kpi], timings[key], QUICK_REPETITIONS)
             for kpi, key in FAULT_KPIS.values() if samples[kpi]]
     for kind, rows in heavy.items():
@@ -253,8 +444,40 @@ def summarize_campaign(fault_files, genesis_bytes, engine_genesis_bytes, timings
             kpis.append(kpi_row(kpi, [(s, t) for s, t, _ in rows], tool.approved_target(), HEAVY_REPETITIONS))
     for family, records in sorted(families.items()):
         kpis += attack_kpis(family, records)
+    kpis += performance_kpis(pooled, half)
+    if network:
+        kpis += network_kpis(network)
+    if alert_files:
+        kpis.append(alert_kpi(alert_statuses))
     summary = {'schema': SCHEMA, 'scope': 'campaign', 'date': max(days),
                'candidate': candidate(release_record, commit), 'kpis': kpis,
+               'sources': sorted(sources, key=lambda s: s['sha256'])}
+    problems = summary_problems(summary)
+    require(not problems, '; '.join(problems))
+    return summary
+
+
+HOSTS_KPI = 'staging.hosts.ready'
+HOSTS_STATUS = {staging_hosts.PASS: 'pass', staging_hosts.FAIL: 'fail', staging_hosts.INCONCLUSIVE: 'in_progress'}
+
+
+def summarize_staging_hosts(hosts_raw, staging, genesis_bytes, recovery_raw):
+    """The staging summary of staging.hosts.ready from one hosts record."""
+    record = json.loads(hosts_raw)
+    try:
+        status = staging_hosts.verify(record, staging, genesis_bytes, recovery_raw)
+    except (staging_hosts.Failed, KeyError, TypeError) as error:
+        raise Failed(f'the staging hosts record does not verify: {error}')
+    at = record['observations'].get('verified_at')
+    require(isinstance(at, str), 'the staging hosts record has no verified_at')
+    genesis = record['genesis']['native_genesis_sha256']
+    sources = [{'tool': 'staging_hosts', 'sha256': digest(hosts_raw), 'chain_id': record['chain_id'],
+                'native_genesis_sha256': genesis, 'status': status},
+               {'tool': 'recovery', 'sha256': record['recovery']['sha256'], 'chain_id': record['chain_id'],
+                'native_genesis_sha256': genesis, 'status': record['recovery']['status']}]
+    summary = {'schema': SCHEMA, 'scope': 'staging', 'date': day(at),
+               'kpis': [{'id': HOSTS_KPI, 'status': HOSTS_STATUS[status], 'value': staging_hosts.verified(record),
+                         'unit': 'count', 'target': 2}],
                'sources': sorted(sources, key=lambda s: s['sha256'])}
     problems = summary_problems(summary)
     require(not problems, '; '.join(problems))
@@ -332,12 +555,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest='command', required=True)
     s = commands.add_parser('summarize')
-    s.add_argument('scope', choices=['campaign'])
-    for name in ('faults', 'restores', 'recoveries', 'attacks'):
+    s.add_argument('scope', choices=['campaign', 'staging'])
+    for name in ('faults', 'restores', 'recoveries', 'attacks', 'loads', 'alerts'):
         s.add_argument(f'--{name}', type=Path, nargs='+', default=[])
-    for name in ('genesis', 'engine_genesis', 'release'):
-        s.add_argument(f'--{name.replace("_", "-")}', type=Path, required=True)
-    s.add_argument('--commit', required=True)
+    for name in ('hosts', 'staging', 'recovery'):
+        s.add_argument(f'--{name}', type=Path)
+    s.add_argument('--genesis', type=Path, required=True)
+    for name in ('engine_genesis', 'release'):
+        s.add_argument(f'--{name.replace("_", "-")}', type=Path)
+    s.add_argument('--commit')
     s.add_argument('--root', type=Path, default=ROOT)
     g = commands.add_parser('sign')
     g.add_argument('--cli', required=True)
@@ -348,14 +574,25 @@ def main():
     v.add_argument('summary', type=Path, nargs='+')
     args = parser.parse_args()
     try:
-        if args.command == 'summarize':
+        if args.command == 'summarize' and args.scope == 'staging':
+            require(args.hosts and args.staging and args.recovery, 'staging needs --hosts, --staging and --recovery')
+            summary = summarize_staging_hosts(args.hosts.read_bytes(), json.loads(args.staging.read_bytes()),
+                                              args.genesis.read_bytes(), args.recovery.read_bytes())
+            path = write_summary(summary, args.root)
+            print(f'{path} ({", ".join(f"{k["id"]} {k["status"]}" for k in summary["kpis"])}); sign it next')
+        elif args.command == 'summarize':
+            require(args.engine_genesis and args.release and args.commit,
+                    'campaign needs --engine-genesis, --release and --commit')
             timings = json.loads((ROOT / TIMINGS).read_bytes())
             summary = summarize_campaign([p.read_bytes() for p in args.faults], args.genesis.read_bytes(),
                                          args.engine_genesis.read_bytes(), timings,
                                          json.loads(args.release.read_bytes()), args.commit,
                                          [p.read_bytes() for p in args.restores],
                                          [p.read_bytes() for p in args.recoveries],
-                                         [(p.read_bytes(), p.with_suffix('.jsonl').read_bytes()) for p in args.attacks])
+                                         [(p.read_bytes(), p.with_suffix('.jsonl').read_bytes()) for p in args.attacks],
+                                         [(p.read_bytes(), (p.parent / 'transactions.jsonl').read_bytes())
+                                          for p in args.loads],
+                                         [p.read_bytes() for p in args.alerts])
             path = write_summary(summary, args.root)
             print(f'{path} ({", ".join(f"{k["id"]} {k["status"]}" for k in summary["kpis"])}); sign it next')
         elif args.command == 'sign':

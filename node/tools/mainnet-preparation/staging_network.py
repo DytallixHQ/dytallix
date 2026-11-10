@@ -13,6 +13,7 @@ Invented records and throwaway keys only.
   sudo staging_network.py install-vms --work DIR
   sudo staging_host.py install --work DIR/net --label validator-1 ...
   sudo staging_network.py run --work DIR
+  sudo staging_network.py alerts-up --work DIR
   sudo staging_network.py wallet-drill --work DIR
   sudo staging_network.py reconcile --work DIR
   sudo staging_network.py load --work DIR
@@ -24,9 +25,11 @@ Invented records and throwaway keys only.
   sudo staging_network.py monitor-drill --work DIR
   sudo staging_network.py staking-campaign --work DIR
   sudo staging_network.py governance-campaign --work DIR
+  sudo staging_network.py recovery-campaign --work DIR
   sudo staging_network.py stage-later-release --work DIR
   sudo staging_network.py upgrade-drill --work DIR
   sudo staging_network.py endpoint-campaign --work DIR
+  sudo staging_network.py fault-alerts --work DIR
   sudo staging_network.py agent-drill --work DIR
   sudo staging_network.py diagnostics --work DIR
 
@@ -97,6 +100,17 @@ production governance periods, so no vote opens and the three vote types
 are not run here (P01_T04_ATTACK_TYPES_2026-11-04). Every type reports what
 the node said before the step judges; anything but PASS fails it. The
 evidence is governance-campaign/run/governance.json and governance.jsonl.
+
+recovery-campaign is the attack campaign's recovery family
+(account_recovery.py), after the governance family: a fresh fleet of 5 load
+wallets, 2 of them targets that enroll three fresh guardian keys each, 2
+that enroll as the positive control after each type, and a sponsor that
+pays every recovery; replayed enrollments and recovery starts signed by
+keys that are no guardian, each attempted 10 times and refused at admission
+for its reason with the target's recovery state and the sponsor read before
+and after. Every type reports what the node said before the step judges;
+anything but PASS fails it. The evidence is recovery-campaign/run/
+recovery.json and recovery.jsonl.
 
 endpoint-campaign is the attack campaign's endpoint and RPC family
 (endpoints.py), after the upgrade drill and before the agent drill's wipe:
@@ -170,6 +184,19 @@ a stopped monitor (its timer stopped; only the service sees it) must each
 alert and then resolve, and nothing may be firing after. It prints the
 evidence.
 
+alerts-up and fault-alerts are the fault alerts (T5, campaign.faults.alerts;
+P01, 9 November 2026): alerts-up, after run, starts a stand-in alerting
+service on the runner (its loopback and bridge address), where a lost sentry
+cannot take it away, a relay on the sentry's loopback that starts again
+after a power-on, and points both hosts' monitors at it; the validator
+recovery and restore drills, which reinstall a host, and the monitoring
+drill, which repoints the sentry's monitor, point it back once their own
+timings are recorded. fault-alerts, after host loss, records what fired and
+resolved within each in-scope fault's window (the partition, host loss, the
+sentry rebuild and the validator host) as digest-bound evidence
+(fault_alerts.py). Which alert each fault must raise is not decided, so
+every fault is INCONCLUSIVE and the KPI stays in progress.
+
 agent-drill is the staging agent drill (simulation plan, T2): the founder's
 staging command key is made with the release's CLI on the runner and the
 agent installed on the sentry beside its node. Signed status and journal
@@ -190,6 +217,7 @@ from pathlib import Path
 import random
 import re
 import shutil
+import signal
 import socket
 import tarfile
 import subprocess
@@ -200,11 +228,14 @@ import urllib.request
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(1, str(HERE / 'host'))
+import account_recovery  # noqa: E402
 import adversary  # noqa: E402
 import attacks  # noqa: E402
 import checkpoints  # noqa: E402
 import endpoints  # noqa: E402
+import fault_alerts  # noqa: E402
 import faults  # noqa: E402
+import floods  # noqa: E402
 import governance  # noqa: E402
 import host_files  # noqa: E402
 import host_install  # noqa: E402
@@ -451,15 +482,7 @@ def vms_up(work, image):
            *[str(seed / name) for name in names])
         sh('qemu-img', 'create', '-q', '-f', 'qcow2', '-F', 'qcow2', '-b', str(Path(image).resolve()),
            str(vm / f'{label}.qcow2'), '20G')
-        sh('qemu-system-x86_64', '-name', label, '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '2', '-m', '4096',
-           '-drive', f'file={vm / f"{label}.qcow2"},if=virtio,format=qcow2',
-           '-drive', f'file={vm / f"{label}-seed.iso"},if=virtio,format=raw,readonly=on',
-           '-netdev', f'tap,id=net0,ifname={TAPS[label]},script=no,downscript=no',
-           '-device', f'virtio-net-pci,netdev=net0,mac={MACS[label]}',
-           '-chardev', f'socket,path={vm / f"{label}.qga"},server=on,wait=off,id=qga0',
-           '-device', 'virtio-serial', '-device', 'virtserialport,chardev=qga0,name=org.qemu.guest_agent.0',
-           '-display', 'none', '-serial', f'file:{vm / f"{label}.console.log"}',
-           '-daemonize', '-pidfile', str(vm / f'{label}.pid'))
+        boot_vm(work, label)
     for label in VMS:
         say(f'== waiting for {label}\'s guest agent (cloud-init installs it)')
         guest = agent(work, label)
@@ -468,6 +491,52 @@ def vms_up(work, image):
         say(out.strip())
         if code not in (0, 2):
             raise Failed(f'{label}: cloud-init failed')
+
+
+def boot_vm(work, label):
+    """Powers a VM on from its disk and seed (its first boot, or after a
+    power-off: the disk keeps everything since)."""
+    vm = Path(work) / 'vm'
+    sh('qemu-system-x86_64', '-name', label, '-machine', 'q35,accel=kvm', '-cpu', 'host', '-smp', '2', '-m', '4096',
+       '-drive', f'file={vm / f"{label}.qcow2"},if=virtio,format=qcow2',
+       '-drive', f'file={vm / f"{label}-seed.iso"},if=virtio,format=raw,readonly=on',
+       '-netdev', f'tap,id=net0,ifname={TAPS[label]},script=no,downscript=no',
+       '-device', f'virtio-net-pci,netdev=net0,mac={MACS[label]}',
+       '-chardev', f'socket,path={vm / f"{label}.qga"},server=on,wait=off,id=qga0',
+       '-device', 'virtio-serial', '-device', 'virtserialport,chardev=qga0,name=org.qemu.guest_agent.0',
+       '-display', 'none', '-serial', f'file:{vm / f"{label}.console.log"}',
+       '-daemonize', '-pidfile', str(vm / f'{label}.pid'))
+
+
+class VmPower:
+    """CI's power controller for host loss (faults.run_host_loss; P01, 9
+    November 2026): SIGKILL to the VM's QEMU process is the plug pulled (no
+    shutdown, nothing flushed), and power-on boots the same disk again."""
+
+    def __init__(self, work, label):
+        self.work, self.label = Path(work), label
+        self.pidfile = self.work / 'vm' / f'{label}.pid'
+
+    def off(self, timeout=30):
+        pid = int(self.pidfile.read_text().strip())
+        os.kill(pid, signal.SIGKILL)
+        deadline = time.monotonic() + timeout
+        while os.path.exists(f'/proc/{pid}'):
+            if time.monotonic() > deadline:
+                return {'status': 'FAILED', 'finished_at': time.time(), 'stopped': False}
+            time.sleep(0.2)
+        return {'status': 'DONE', 'finished_at': time.time(), 'stopped': True}
+
+    def on(self):
+        console = self.work / 'vm' / f'{self.label}.console.log'
+        if console.exists():
+            console.rename(console.with_suffix('.before-host-loss.log'))
+        try:
+            boot_vm(self.work, self.label)
+        except (Failed, subprocess.CalledProcessError, OSError) as error:
+            say(f'== {self.label}: power-on failed: {error}')
+            return {'status': 'FAILED', 'finished_at': time.time()}
+        return {'status': 'DONE', 'finished_at': time.time()}
 
 
 def require_kvm():
@@ -697,6 +766,7 @@ def restore_drill(work, timeout=900):
         raise Failed(f'the restore drill is {record["status"]}')
     say(f'== the sentry was wiped, reinstalled and restored from the copy of height {copy["height"]}, '
         f'and matches the validator at height {ours[0]}; evidence sha256 {record["sha256"]}')
+    alerts_resume(work, 'sentry-1')
 
 
 # The validator recovery drill (simulation plan, T9; validator recovery F17)
@@ -756,6 +826,10 @@ def validator_recovery_drill(work, timeout=900):
     if result.returncode != 0:
         raise Failed('install.sh failed on the replacement')
     instants['installed_at'] = time.time()
+    if runner_alerts(work).exists():
+        # CI only (fault alerts): the reinstall recreated the runner's firewall
+        # table; the sentry's alerts reach the runner's stand-in again.
+        runner_alert_rule(reconcile.LocalHost())
     sentry.run(['systemctl', 'start', 'dytallix-node'], timeout=120)
     instants['sentry_started_at'] = time.time()
     subprocess.run(['systemctl', 'start', 'dytallix-node.service'], check=True)
@@ -796,6 +870,7 @@ def validator_recovery_drill(work, timeout=900):
     if record['status'] != recovery.PASS or recovery.verify(json.loads(path.read_bytes()), genesis) != recovery.PASS:
         raise Failed(f'the validator recovery drill is {record["status"]}')
     say(f'== the validator was fenced, replaced and signs again past H = {halt}; evidence sha256 {record["sha256"]}')
+    alerts_resume(work, 'validator-1')
 
 
 # The kit replacement drill (root kit replacement v1, K4)
@@ -1392,6 +1467,48 @@ def governance_campaign(work):
     say(f'== on the launch page: {[(k["id"], k["status"], k["value"]) for k in summary_kpis]}')
 
 
+# The attack campaign's recovery family (account_recovery.py): each type 10
+# times on the staging network, against 2 targets at a time. On the real
+# hosts each type runs 3,000 times.
+RECOVERY_CAMPAIGN = {'attempts': 10, 'targets': 2}
+
+
+def recovery_campaign(work):
+    """The recovery family's attack types on the staging network: a fresh
+    fleet funded from the ecosystem growth account, its targets enrolled
+    with fresh guardian keys; each type attempted
+    RECOVERY_CAMPAIGN['attempts'] times, to be refused at admission for its
+    reason with nothing changed, and the positive controls. Every recovery
+    goes through the release CLI to the public node's client channel. Every
+    type reports what the node said before the step judges; the record is
+    checked again from its files and summarized as the launch page reads
+    it."""
+    work = Path(work)
+    chain = work / 'net' / 'chain'
+    out = work / 'recovery-campaign'
+    env = pinned_cli(work, out)
+    bins = work / 'release-bin'
+    kinds = list(account_recovery.REASONS)
+    load_generator.make_fleet(bins / 'dytallix', staging_host.CHAIN_ID, out / 'fleet',
+                              RECOVERY_CAMPAIGN['targets'] + len(kinds) + 1, 1)
+    records = json.loads((chain / 'genesis' / 'records.json').read_bytes())
+    validator = next(v['validator_id'] for v in records['validators'])
+    native = (chain / 'chain' / 'native-genesis.json').read_bytes()
+    engine = (chain / 'chain' / 'genesis.json').read_bytes()
+    record = account_recovery.run_campaign(bins / 'dytallix', env['HOME'], out / 'fleet', out / 'run',
+                                           chain / 'chain' / 'application-config.json', 'ecosystem-growth',
+                                           validator, work / 'net' / 'keys' / f'{PUBLIC}.channel-pin.json',
+                                           RECOVERY_CAMPAIGN['attempts'], kinds, native, engine, show=say,
+                                           passphrase=env['DYTALLIX_KEYSTORE_PASSPHRASE_FILE'])
+    account_recovery.report(record, show=say)
+    checked = account_recovery.verify(json.loads((out / 'run' / 'recovery.json').read_bytes()),
+                                      (out / 'run' / 'recovery.jsonl').read_bytes(), native, engine)
+    if record['status'] != account_recovery.PASS or checked != record['status']:
+        raise Failed(f'the recovery campaign is {record["status"]} (verified {checked})')
+    summary_kpis = result_summaries.attack_kpis('recovery', [record])
+    say(f'== on the launch page: {[(k["id"], k["status"], k["value"]) for k in summary_kpis]}')
+
+
 # The attack campaign's endpoint and RPC family (endpoints.py): each built
 # type 30 times (its approved count) against the sentry's client channel and
 # status page, from addresses of their own on the bridge (one more than
@@ -1400,7 +1517,7 @@ def governance_campaign(work):
 ENDPOINT_ATTEMPTS = 30
 
 
-def endpoint_campaign(work):
+def endpoint_campaign(work, attack_client=None):
     """The endpoint and RPC family on the staging network: connection floods
     over the channel's per-address and total bounds and over the status
     page's, stalled connections, invalid handshakes and header floods, each
@@ -1420,7 +1537,8 @@ def endpoint_campaign(work):
     with bridge_namespaces(spaces, addresses, 'dyta'):
         record = endpoints.run_campaign(work / 'net' / 'keys' / f'{PUBLIC}.channel-pin.json',
                                         f'http://{ADDRESSES[PUBLIC]}:8080/status', work / 'release-bin' / 'dytallix',
-                                        env, out / 'run', ENDPOINT_ATTEMPTS, kinds, spaces, native, engine, show=say)
+                                        env, out / 'run', ENDPOINT_ATTEMPTS, kinds, spaces, native, engine, show=say,
+                                        attack_client=attack_client)
     endpoints.report(record, show=say)
     checked = endpoints.verify(json.loads((out / 'run' / 'endpoints.json').read_bytes()),
                                (out / 'run' / 'endpoints.jsonl').read_bytes(), native, engine)
@@ -1428,6 +1546,69 @@ def endpoint_campaign(work):
         raise Failed(f'the endpoint campaign is {record["status"]} (verified {checked})')
     summary_kpis = result_summaries.attack_kpis('endpoint_rpc', [record])
     say(f'== on the launch page: {[(k["id"], k["status"], k["value"]) for k in summary_kpis]}')
+
+
+def flood_campaign(work):
+    """The flood family (T4; P01, 9 November 2026) on the staging network:
+    10 transaction floods past the CI chain's 64-entry admission queue (the
+    excess refused as the queue is full, nothing admitted evicted), then 10
+    request floods from 7 addresses holding 14 of the channel's 16
+    connections while the honest client on the runner's address is served
+    every time and the chain advances, then two control transfers that
+    commit. The record is checked again from its files and summarized as
+    the launch page reads it."""
+    work = Path(work)
+    chain = work / 'net' / 'chain'
+    out = work / 'flood-campaign'
+    env = pinned_cli(work, out / 'client')
+    cli = work / 'release-bin' / 'dytallix'
+    config = json.loads((chain / 'chain' / 'application-config.json').read_bytes())
+    bound = int(config['ordinary']['queue_max_entries'])
+    load_generator.make_fleet(cli, staging_host.CHAIN_ID, out / 'fleet', bound + floods.FLOOD_EXTRA, voters=0,
+                              spares=0, distributors=4)
+    validator = next(v['validator_id'] for v in json.loads((chain / 'genesis' / 'records.json').read_bytes())['validators'])
+    native = (chain / 'chain' / 'native-genesis.json').read_bytes()
+    engine = (chain / 'chain' / 'genesis.json').read_bytes()
+    spaces = [f'dytfl{n}' for n in range(floods.FLOODERS)]
+    addresses = [f'10.77.0.{60 + n}' for n in range(floods.FLOODERS)]
+    started = int(time.time())
+    with bridge_namespaces(spaces, addresses, 'dytf'):
+        record = floods.run_campaign(cli, env['HOME'], out / 'fleet', out / 'run',
+                                     chain / 'chain' / 'application-config.json', 'ecosystem-growth', validator,
+                                     native, engine, FLOOD_ATTEMPTS, tuple(floods.REASONS), spaces, show=say,
+                                     passphrase=env['DYTALLIX_KEYSTORE_PASSPHRASE_FILE'])
+    floods.report(record, show=say)
+    checked = floods.verify(json.loads((out / 'run' / 'floods.json').read_bytes()),
+                            (out / 'run' / 'floods.jsonl').read_bytes(), native, engine)
+    if record['status'] != floods.PASS or checked != record['status']:
+        flood_journals(work, out / 'diag', started)
+        raise Failed(f'the flood campaign is {record["status"]} (verified {checked})')
+    summary_kpis = result_summaries.attack_kpis('floods', [record])
+    say(f'== on the launch page: {[(k["id"], k["status"], k["value"]) for k in summary_kpis]}')
+
+
+FLOOD_ATTEMPTS = 10
+
+
+def flood_journals(work, out, since):
+    """On a failed flood campaign, each VM's journal (node and kernel) from
+    the campaign's start, for the CI artifact: why an honest read was missed
+    is in the window the job's end-of-run diagnostics no longer reach."""
+    out.mkdir(parents=True, exist_ok=True)
+    for label in VMS:
+        for name, args in (('node', ['journalctl', '-u', 'dytallix-node', '-o', 'short-iso-precise', '--no-pager',
+                                     '--since', f'@{since}']),
+                           ('kernel', ['journalctl', '-k', '-o', 'short-iso-precise', '--no-pager',
+                                       '--since', f'@{since}'])):
+            try:
+                _, text, err = agent(work, label).run(args, check=False, timeout=120)
+            except (Failed, OSError) as error:
+                text, err = '', f'no guest agent ({error})'
+            (out / f'{label}.{name}.journal.txt').write_text(text + err)
+    with open(out / 'runner.txt', 'w') as f:
+        for args in (['uptime'], ['free', '-m'], ['nproc'], ['journalctl', '-k', '--no-pager', '--since', f'@{since}']):
+            r = subprocess.run(args, capture_output=True, text=True, check=False)
+            f.write(f'$ {" ".join(args)}\n{r.stdout}{r.stderr}\n')
 
 
 def checkpoint_network(work, timeout=300):
@@ -1685,6 +1866,7 @@ def monitor_drill(work, label='sentry-1'):
         indent=2))
     guest.run(['systemctl', 'stop', 'dytallix-alert-standin'], check=False)
     say(f'== {label}: a restart loop, a full disk, a halt and a stopped monitor each alerted and resolved')
+    alerts_resume(work, label)
 
 
 # The staging agent (simulation plan, T2)
@@ -2515,6 +2697,7 @@ def fault_drill(work, label='sentry-1', timeout=300):
     the host's own dead-man removed each network fault. Then the validator's
     process restart (validator_restart) runs on the validator."""
     work = Path(work)
+    alerts_rule_again(work)
     guest = agent(work, label)
     drill = work / 'fault-drill'
     drill.mkdir()
@@ -2584,8 +2767,9 @@ def fault_drill(work, label='sentry-1', timeout=300):
 def results_drill(work, drill, native, engine):
     """The results pipeline end to end (P01, 14 October and 2 November 2026),
     with a throwaway results key made by the release's CLI: the two fault
-    records, and the restore drill's and validator recovery drill's records
-    from earlier steps (the heavy faults), summarized into a campaign summary,
+    records, the restore drill's and validator recovery drill's records
+    from earlier steps (the heavy faults) and the load run's evidence (the
+    performance KPIs), summarized into a campaign summary,
     signed and verified with the CLI, and read as the launch page's generator
     reads summaries. Nothing CI makes is published."""
     repo = Path(__file__).resolve().parents[3]
@@ -2611,7 +2795,9 @@ def results_drill(work, drill, native, engine):
     records = [(drill / 'evidence.json').read_bytes(), (drill / 'validator-1' / 'evidence.json').read_bytes()]
     summary = result_summaries.summarize_campaign(
         records, native, engine, timings, release, commit, [(work / 'restore-drill' / 'evidence.json').read_bytes()],
-        [(work / 'validator-recovery' / 'evidence.json').read_bytes()])
+        [(work / 'validator-recovery' / 'evidence.json').read_bytes()],
+        load_files=[((work / 'load' / 'run' / 'evidence.json').read_bytes(),
+                     (work / 'load' / 'run' / 'transactions.jsonl').read_bytes())])
     path = result_summaries.write_summary(summary, root)
     result_summaries.sign(cli, home, path, root)
     result_summaries.verify(cli, path, root)
@@ -2621,6 +2807,21 @@ def results_drill(work, drill, native, engine):
                 'campaign.faults.validator_host'):
         if shown[kid][0] != 'in_progress' or not isinstance(shown[kid][1], (int, float)):
             raise Failed(f'the page would show {kid} as {shown[kid]}, not in progress with a recovery time')
+    # The CI load run: short and at low rate, so every performance KPI is
+    # recorded and none can pass yet.
+    performance = {k['id']: (k['status'], k['value']) for k in data['kpis'] if k['id'].startswith('campaign.performance.')}
+    for kid, (status, value) in performance.items():
+        if status != 'in_progress' or not isinstance(value, (int, float)):
+            raise Failed(f'the page would show {kid} as {(status, value)}, not recorded from the load run')
+    if len(performance) != 6:
+        raise Failed(f'the page shows {len(performance)} performance KPIs from the load run, not 6')
+    shown.update(performance)
+    # The fault records' network scenarios feed campaign.network; E03's peer
+    # types count zero, so it stays in progress with no success.
+    network = {k['id']: (k['status'], k['value']) for k in data['kpis'] if k['id'].startswith('campaign.network.')}
+    if network != {'campaign.network.attempts': ('in_progress', 0), 'campaign.network.successes': ('in_progress', 0)}:
+        raise Failed(f'the page would show the network family as {network}')
+    shown.update(network)
     if launch_dashboard.page_problems(data):
         raise Failed(f'the page would refuse the data: {launch_dashboard.page_problems(data)}')
     say(json.dumps({'results_drill': {'summary': str(path.relative_to(root)), 'shown': shown}}, indent=2))
@@ -2670,6 +2871,233 @@ def validator_restart(work, drill, sentry, native, engine, timeout=300):
     return status
 
 
+def host_loss_drill(work, label='sentry-1', timeout=900):
+    """Host loss (T5; P01, 9 November 2026) on the sentry: its VM powered off
+    hard (the QEMU process killed: no shutdown, nothing flushed), held off,
+    and booted again on the same disk, from the runner as the founder's
+    machine, while the validator keeps producing. Recovery is the sentry's
+    public status page serving a block made after the power-on, judged
+    against the approved 10-minute target (TIMINGS.json
+    host_loss_target_seconds). Its evidence is its own file. Then the host
+    is waited back into the state the later steps expect (guest agent,
+    clock, chain). Its own step, after the steps that need the sentry's
+    transient stand-ins and before the agent drill, whose wipe ends the
+    network."""
+    work = Path(work)
+    alerts_rule_again(work)
+    sub = work / 'host-loss-drill'
+    sub.mkdir()
+    native = (work / 'net' / 'chain' / 'chain' / 'native-genesis.json').read_bytes()
+    engine = (work / 'net' / 'chain' / 'chain' / 'genesis.json').read_bytes()
+    timings = json.loads((Path(__file__).resolve().parents[3] / 'launch' / 'simulations' / 'TIMINGS.json').read_bytes())
+    target = timings['host_loss_target_seconds']
+    url = f'http://{ADDRESSES[PUBLIC]}:8080/status'
+    row = faults.run_host_loss(VmPower(work, label), lambda: staging_founder.status_page(url),
+                               staging_founder.block_instant, recovery_timeout=timeout, say=say)
+    record = faults.build_run(staging_host.CHAIN_ID, native, engine, [row], target, label)
+    (sub / 'evidence.json').write_text(json.dumps(record, indent=2) + '\n')
+    status = faults.verify(json.loads((sub / 'evidence.json').read_bytes()), native, engine)
+    built = record['scenarios'][0]
+    say(f'== host_loss: {built["status"]} ({built["detail"]})')
+    if status == faults.FAIL:
+        raise Failed(f'the host loss is {status}')
+    guest = agent(work, label)
+    guest.wait(300)
+    # The clock must be right; the later steps only need that. NTP's own
+    # state after the reboot is logged, not required: in CI the rebooted VM's
+    # timesyncd stayed idle (no server resolved, no packet sent) while its
+    # clock, set from the VM's RTC, was correct (run 42661367912).
+    _, out, _ = guest.run(['date', '-u', '+%s.%N'])
+    skew = abs(float(out.strip()) - time.time())
+    if skew > 2:
+        raise Failed(f'{label}: the clock is {skew:.1f} s off the runner\'s after the power-on')
+    _, synced, _ = guest.run(['timedatectl', 'show', '-p', 'NTPSynchronized', '--value'], check=False)
+    _, timesync, _ = guest.run(['timedatectl', 'timesync-status'], check=False)
+    say(f'== {label}: clock within {skew:.2f} s of the runner\'s; NTP synchronized: {synced.strip() or "unknown"}')
+    if synced.strip() != 'yes':
+        say(f'== warning: {label}\'s NTP has not synchronized since the power-on\n{timesync}')
+    wait_height(guest, label, (guest_height(guest) or 0) + 2, 300)
+    say(f'== {label}: powered off hard and booted again on the same disk, then caught back up; judged against the '
+        f'approved {target} s target (the run is {status})')
+    return status
+
+
+# Fault alerts (T5; P01, 9 November 2026): the stand-in alerting service on
+# the runner, which the in-scope fault drills cannot take away.
+
+RUNNER_ALERTS_UNIT = 'dytallix-ci-alerts'
+RUNNER_ALERTS_PORT = 9100
+# The sentry's relay on its loopback (its monitor posts only to https or its
+# own loopback), on a port beside the monitoring drill's own stand-in (9100).
+RELAY_UNIT = 'dytallix-ci-alert-relay'
+RELAY_PORT = 9101
+RELAY_FILE = f'/etc/systemd/system/{RELAY_UNIT}.service'
+
+
+def runner_alerts(work):
+    return Path(work) / 'alerts'
+
+
+def runner_events(work):
+    path = runner_alerts(work) / 'events.jsonl'
+    return path.read_bytes() if path.exists() else b''
+
+
+def runner_alert_rule(host):
+    """CI only: the runner's host firewall drops what it does not list; let
+    the sentry reach the runner's stand-in. Idempotent: the validator's
+    reinstall (T9) recreates the table without it."""
+    _, listing, _ = host.run(['nft', 'list', 'chain', 'inet', 'dytallix_node', 'input'], check=False)
+    if f'ip saddr {ADDRESSES[PUBLIC]} tcp dport {RUNNER_ALERTS_PORT} accept' not in listing:
+        host.run(['nft', 'insert', 'rule', 'inet', 'dytallix_node', 'input', 'ip', 'saddr', ADDRESSES[PUBLIC],
+                  'tcp', 'dport', str(RUNNER_ALERTS_PORT), 'accept'], check=False)
+
+
+def alerts_rule_again(work):
+    """Before a fault drill: the runner's firewall rule for the stand-in
+    again, when the stand-in is up, since switch.sh (T8) restarts nftables,
+    which reloads the table without it."""
+    if runner_alerts(work).exists():
+        runner_alert_rule(reconcile.LocalHost())
+
+
+def alert_settings(work, label):
+    """Points a host's monitor at the runner's stand-in with the host's own
+    monitor-settings.sh, as the founder runs it: the validator (the runner)
+    on its loopback, the sentry through its relay."""
+    port = RUNNER_ALERTS_PORT if label == 'validator-1' else RELAY_PORT
+    base = f'http://127.0.0.1:{port}'
+    settings = json.dumps({'schema': 'dytallix.monitor-settings.v1', 'label': label, 'heartbeat_url': f'{base}/heartbeat',
+                           'alert_url': f'{base}/alert', 'escalation_url': f'{base}/escalation'})
+    if label == 'validator-1':
+        path = runner_alerts(work) / 'monitor-settings.json'
+        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(descriptor, 'w') as file:
+            file.write(settings)
+        bundle = staging_host.unpack(Path(work) / 'net', label)
+        result = subprocess.run([str(bundle / 'monitor-settings.sh'), str(path)], capture_output=True, text=True)
+        if result.returncode != 0:
+            raise Failed(f'{label}: monitor-settings.sh failed: {result.stderr.strip() or result.stdout.strip()}')
+        say(result.stdout.strip())
+        return
+    guest = agent(work, label)
+    guest.run(['sh', '-c', 'umask 077 && cat > /root/monitor-settings.json'], stdin=settings)
+    _, out, _ = guest.run(['/root/node/dytallix-host/monitor-settings.sh', '/root/monitor-settings.json'], timeout=180)
+    say(out.strip())
+
+
+def heartbeat_from(work, label, after, timeout=240):
+    """A heartbeat from the host that the runner's stand-in received after
+    the moment (the runner's clock)."""
+    deadline = time.monotonic() + timeout
+    while True:
+        for event in fault_alerts.parse_events(runner_events(work)):
+            if event['to'] == 'heartbeat' and event['body'].get('host') == label and event['received'] > after:
+                return event
+        if time.monotonic() > deadline:
+            raise Failed(f'{label}: no heartbeat reached the runner\'s stand-in in {timeout} s')
+        time.sleep(5)
+
+
+def alerts_up(work):
+    """The stand-in alerting service on the runner, on its loopback and its
+    bridge address, with the approved 3-minute heartbeat rule; the sentry's
+    relay as a unit that starts again after a power-on; and both hosts'
+    monitor settings pointed at it. Before the first in-scope fault (T9)."""
+    work = Path(work)
+    root = runner_alerts(work)
+    root.mkdir()
+    subprocess.run(['systemd-run', f'--unit={RUNNER_ALERTS_UNIT}', sys.executable, str(HERE / 'alert_standin.py'),
+                    '--root', str(root), '--port', str(RUNNER_ALERTS_PORT), '--bind', '127.0.0.1',
+                    '--bind', ADDRESSES['validator-1'], '--missing-seconds', str(MONITORING_DOWN_SECONDS)], check=True)
+    runner_alert_rule(reconcile.LocalHost())
+    guest = agent(work, PUBLIC)
+    put_file(guest, RELAY_FILE, '[Unit]\nDescription=CI only: relay to the runner\'s stand-in alerting service\n'
+             'After=network-online.target\nWants=network-online.target\n\n[Service]\n'
+             f'ExecStart=/usr/bin/python3 /root/alert_standin.py --relay http://{ADDRESSES["validator-1"]}:'
+             f'{RUNNER_ALERTS_PORT} --port {RELAY_PORT}\nRestart=always\n\n[Install]\nWantedBy=multi-user.target\n')
+    guest.run(['systemctl', 'daemon-reload'])
+    guest.run(['systemctl', 'enable', '--now', RELAY_UNIT])
+    start = time.time()
+    for label in ('validator-1', PUBLIC):
+        alert_settings(work, label)
+    for label in ('validator-1', PUBLIC):
+        event = heartbeat_from(work, label, start)
+        say(f'== {label}: heartbeat at the runner\'s stand-in, firing {event["body"].get("firing")}')
+
+
+def alerts_resume(work, label):
+    """After a step that reinstalls a host (R6, T9) or repoints its monitor
+    (M5): its monitor settings again, once the step's timings are recorded.
+    Nothing when the runner's stand-in is not up."""
+    work = Path(work)
+    if not runner_alerts(work).exists():
+        return
+    if label == 'validator-1':
+        runner_alert_rule(reconcile.LocalHost())
+    start = time.time()
+    alert_settings(work, label)
+    heartbeat_from(work, label, start)
+    say(f'== {label}: its monitor reports to the runner\'s stand-in again')
+
+
+def fault_alerts_drill(work, timeout=600):
+    """Fault alerts (T5; P01, 9 November 2026), after the last in-scope fault
+    (host loss): waits until nothing is firing at the runner's stand-in (or
+    the timeout), then writes digest-bound evidence (fault_alerts.py) of what
+    fired and resolved in each in-scope fault's window, and checks the
+    results collector's reading of it. Which alert each fault must raise is
+    not decided, so every fault is INCONCLUSIVE and the KPI stays in progress."""
+    work = Path(work)
+    alerts_rule_again(work)
+    start = time.time()
+    for label in ('validator-1', PUBLIC):
+        heartbeat_from(work, label, start)
+    deadline = time.monotonic() + timeout
+    while True:
+        still = fault_alerts.firing(fault_alerts.parse_events(runner_events(work)))
+        if not still or time.monotonic() > deadline:
+            break
+        time.sleep(10)
+    if still:
+        say(f'== still firing after {timeout} s: {still}')
+    events = runner_events(work)
+    native = (work / 'net' / 'chain' / 'chain' / 'native-genesis.json').read_bytes()
+    engine = (work / 'net' / 'chain' / 'chain' / 'genesis.json').read_bytes()
+    evidence = {name: json.loads((work / path / 'evidence.json').read_bytes()) for name, path in
+                (('faults', 'fault-drill'), ('host_loss', 'host-loss-drill'), ('restore', 'restore-drill'),
+                 ('recovery', 'validator-recovery'))}
+    windows = fault_alerts.windows(evidence['faults'], evidence['host_loss'], evidence['restore'], evidence['recovery'])
+    out = work / 'fault-alerts'
+    out.mkdir()
+    (out / 'events.jsonl').write_bytes(events)
+    finished = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+    record = fault_alerts.build(staging_host.CHAIN_ID, native, windows, events, finished)
+    (out / 'evidence.json').write_text(json.dumps(record, indent=2) + '\n')
+    status = fault_alerts.verify(json.loads((out / 'evidence.json').read_bytes()), native)
+    for row in record['faults']:
+        took = None if row['recovered_at'] is None else round(row['recovered_at'] - row['injected_at'], 1)
+        say(f'== {row["fault"]}: {row["status"]} (window {took} s; {row["detail"]})')
+    say(json.dumps({'fault_alerts': {'status': status, 'faults': {
+        r['fault']: [{k: e[k] for k in ('host', 'condition', 'fired_at', 'resolved_at')} for e in r['observed']]
+        for r in record['faults']}, 'episodes': fault_alerts.episodes(fault_alerts.parse_events(events))}}, indent=2))
+    if status == fault_alerts.FAIL:
+        raise Failed(f'the fault alerts are {status}')
+    # The results collector's reading: in progress, never a pass, while the
+    # alerts each fault must raise are not decided.
+    release = json.loads((work / 'net' / 'chain' / 'release' / 'BUILD_RECORD.json').read_bytes())
+    commit = os.environ.get('GITHUB_SHA') or subprocess.run(['git', '-C', str(HERE), 'rev-parse', 'HEAD'],
+                                                            capture_output=True, text=True).stdout.strip()
+    timings = json.loads((HERE.parents[2] / result_summaries.TIMINGS).read_bytes())
+    summary = result_summaries.summarize_campaign([], native, engine, timings, release, commit,
+                                                  alert_files=[(out / 'evidence.json').read_bytes()])
+    shown = {k['id']: (k['status'], k['value'], k['samples']) for k in summary['kpis']}
+    if list(shown) != [result_summaries.ALERTS_KPI] or shown[result_summaries.ALERTS_KPI][0] != 'in_progress':
+        raise Failed(f'the results collector reads the fault alerts as {shown}, not in progress')
+    say(json.dumps({'fault_alerts_summary': shown}, indent=2))
+    subprocess.run(['systemctl', 'stop', RUNNER_ALERTS_UNIT], check=False)
+
+
 def diagnostics(work):
     work = Path(work)
     for label in VMS:
@@ -2704,14 +3132,16 @@ def main():
     p.add_argument('--later-release', type=Path, help="the upgrade drill's second release (T8)")
     p.add_argument('--work', type=Path, required=True)
     for name in ('network-up', 'install-vms', 'run', 'wallet-drill', 'load', 'load-workers', 'checkpoint', 'adversary-drill',
-                 'endpoint-campaign', 'fault-drill', 'validator-recovery-drill', 'restore-drill', 'kit-drill',
+                 'flood-campaign', 'fault-drill', 'host-loss-drill', 'alerts-up', 'fault-alerts', 'validator-recovery-drill', 'restore-drill', 'kit-drill',
                  'root-control-campaign', 'monitor-drill', 'staking-campaign', 'governance-campaign',
+                 'recovery-campaign',
                  'stage-later-release',
                  'upgrade-drill', 'agent-drill', 'diagnostics'):
         commands.add_parser(name).add_argument('--work', type=Path, required=True)
-    a = commands.add_parser('attack-campaign')
-    a.add_argument('--work', type=Path, required=True)
-    a.add_argument('--attack-client', type=Path, help="node/tools/attack-client's dytallix-attack")
+    for name in ('attack-campaign', 'endpoint-campaign'):
+        a = commands.add_parser(name)
+        a.add_argument('--work', type=Path, required=True)
+        a.add_argument('--attack-client', type=Path, help="node/tools/attack-client's dytallix-attack")
     r = commands.add_parser('reconcile')
     r.add_argument('--work', type=Path, required=True)
     r.add_argument('--after', choices=('wallet-drill', 'load'), default='wallet-drill')
@@ -2750,10 +3180,20 @@ def main():
             staking_campaign(args.work)
         elif args.command == 'governance-campaign':
             governance_campaign(args.work)
+        elif args.command == 'recovery-campaign':
+            recovery_campaign(args.work)
         elif args.command == 'endpoint-campaign':
-            endpoint_campaign(args.work)
+            endpoint_campaign(args.work, args.attack_client)
         elif args.command == 'fault-drill':
             fault_drill(args.work)
+        elif args.command == 'flood-campaign':
+            flood_campaign(args.work)
+        elif args.command == 'host-loss-drill':
+            host_loss_drill(args.work)
+        elif args.command == 'alerts-up':
+            alerts_up(args.work)
+        elif args.command == 'fault-alerts':
+            fault_alerts_drill(args.work)
         elif args.command == 'stage-later-release':
             stage_later_release(args.work)
         elif args.command == 'upgrade-drill':
@@ -2773,7 +3213,7 @@ def main():
         else:
             diagnostics(args.work)
     except (Failed, staging_host.Failed, reconcile.Failed, load_generator.Failed, checkpoints.Failed,
-            faults.Failed, recovery.Failed, restore_drill_module.Failed, upgrade_drill_module.Failed, adversary.Failed, attacks.Failed, endpoints.Failed, staking.Failed, governance.Failed, result_summaries.Failed, staging_founder.Failed, staging_command.Failed, OSError, KeyError, ValueError) as error:
+            faults.Failed, fault_alerts.Failed, recovery.Failed, restore_drill_module.Failed, upgrade_drill_module.Failed, adversary.Failed, attacks.Failed, endpoints.Failed, staking.Failed, governance.Failed, account_recovery.Failed, account_recovery.Unavailable, result_summaries.Failed, staging_founder.Failed, staging_command.Failed, OSError, KeyError, ValueError) as error:
         print(f'staging_network: {error}', file=sys.stderr)
         return 1
     return 0
