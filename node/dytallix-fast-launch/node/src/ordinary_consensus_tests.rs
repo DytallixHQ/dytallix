@@ -4378,6 +4378,22 @@ mod governance {
             (keys.current, keys.current_effective_epoch, keys.pending),
             (next.public.clone(), 3, None)
         );
+        // The public schedule query reads the re-anchored key, its effective
+        // epoch and the re-anchor's floor (nothing certified: epoch 0), not
+        // the superseded schedule.
+        let (_, view) = app
+            .query_at(crate::consensus_settlement::QueryRequest::TowerKeys, 0)
+            .unwrap();
+        assert_eq!(
+            view,
+            serde_json::json!({
+                "current_key_id_hex": hex::encode(key_id(&next.public)),
+                "current_effective_epoch": 3,
+                "floor_epoch": 0,
+                "pending": null,
+                "max_key_age_epochs": f.config.tower.as_ref().unwrap().max_key_age_epochs,
+            })
+        );
         let status = tower_status(&app);
         assert_eq!(
             (status.frozen, status.certified_height, status.last_certified_epoch),
