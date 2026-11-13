@@ -58,6 +58,14 @@ starting one `tower-e2e-node` owner parent per node.
 
     python3 -I scripts/run_tower_e2e.py [--out NEW_DIR]
 
+Integration options (test only; defaults run the scenario above unchanged):
+--epoch-length, --min-blocks, --min-certified and --phase1-timeout scale
+phase 1; --certifier-cmd runs a shell command in the container instead of the
+testsigner (environment TOWER_RPC, TOWER_CHAIN_ID, TOWER_EPOCH_LENGTH,
+TOWER_SEED_HEX, TOWER_WORK); --image runs the container in an image built on
+this one, with --mount SRC:DST read-only volumes; --steady-state skips the
+halt, restart and light-client phases (2, 3 and 6).
+
 CI-style invocation (Docker and Go on the runner; about 3 minutes of chain
 time after the builds, which take about 2 minutes cold; the work directory with every log is copied to
 NEW_DIR/work, pass or fail):
@@ -164,10 +172,12 @@ def host(args):
     shutil.copy2(Path(__file__), bin_dir / 'run_tower_e2e.py')
     built = time.monotonic()
     name = f'dyt-tower-e2e-{os.getpid()}'
+    mounts = [x for m in args.mount for x in ('-v', f'{m}:ro')]
     command = ['docker', 'run', '--init', '--name', name, '--network', 'none',
                '--security-opt', f'seccomp={out / "seccomp.json"}', '--security-opt', 'no-new-privileges',
-               '-v', f'{bin_dir}:/e2e/bin:ro', IMAGE,
-               'python3', '-I', '/e2e/bin/run_tower_e2e.py', '--inside', '--bin', '/e2e/bin', '--work', '/tmp/e2e']
+               '-v', f'{bin_dir}:/e2e/bin:ro', *mounts, args.image or IMAGE,
+               'python3', '-I', '/e2e/bin/run_tower_e2e.py', '--inside', '--bin', '/e2e/bin', '--work', '/tmp/e2e',
+               *harness_argv(args)]
     say('+ ' + ' '.join(command))
     status = 1
     try:
@@ -329,6 +339,13 @@ class Scenario:
             process.wait()
 
     def start_signer(self):
+        if HARNESS['certifier_cmd']:
+            env = dict(os.environ, TOWER_RPC=f'http://{ADAPTER}', TOWER_CHAIN_ID=CHAIN,
+                       TOWER_EPOCH_LENGTH=str(EPOCH_LENGTH), TOWER_SEED_HEX=SEED_HEX, TOWER_WORK=str(self.work))
+            with open(self.logs / 'certifier.log', 'ab') as log:
+                self.signer = subprocess.Popen(['sh', '-c', HARNESS['certifier_cmd']], env=env, stdout=log,
+                                               stderr=log, start_new_session=True)
+            return True
         path = self.bin / 'testsigner'
         if not path.exists():
             return False
@@ -340,6 +357,8 @@ class Scenario:
 
     def stop_signer(self):
         if self.signer is not None and self.signer.poll() is None:
+            if HARNESS['certifier_cmd']:
+                os.killpg(self.signer.pid, signal.SIGTERM)  # the command and its children
             self.signer.send_signal(signal.SIGTERM)
             try:
                 self.signer.wait(20)
@@ -434,8 +453,8 @@ class Scenario:
             say('NOTE: no testsigner binary; no certificate will be submitted')
 
         # Phase 1: at least MIN_BLOCKS blocks with the certifier running.
-        self.wait_height(0, MIN_BLOCKS, 600)
-        certified = self.certified_above(MIN_CERTIFIED - 1, 60)
+        self.wait_height(0, MIN_BLOCKS, HARNESS['phase1_timeout'])
+        certified = self.certified_above(MIN_CERTIFIED - 1, HARNESS['phase1_timeout'])
         height = self.rpc(0).height()[0]
         self.measured['phase1'] = {'height': height, 'certified_height': certified['certified_height'],
                                    'last_certified_epoch': certified['last_certified_epoch']}
@@ -443,6 +462,12 @@ class Scenario:
                 certified['certified_height'] >= MIN_CERTIFIED
                 and certified['certified_height'] % EPOCH_LENGTH == 0,
                 self.measured['phase1'])
+
+        if HARNESS['steady_state']:
+            self.stop_signer()
+            c.check('every validator reports the same app hash at the final height', *self.same_app_hash())
+            self.measured['run_seconds'] = round(time.monotonic() - began)
+            return
 
         # Phase 2: the certifier stops for HALT_EPOCHS epochs.
         self.stop_signer()
@@ -586,13 +611,41 @@ def inside(args):
     say(f'all {len(scenario.checks.rows)} checks passed')
 
 
+HARNESS = {'certifier_cmd': None, 'steady_state': False, 'phase1_timeout': 600}
+
+
+def harness_argv(args):
+    """The integration options, passed on to the container side."""
+    argv = ['--epoch-length', args.epoch_length, '--min-blocks', args.min_blocks,
+            '--min-certified', args.min_certified, '--phase1-timeout', args.phase1_timeout]
+    if args.certifier_cmd:
+        argv += ['--certifier-cmd', args.certifier_cmd]
+    if args.steady_state:
+        argv.append('--steady-state')
+    return [str(a) for a in argv]
+
+
 def main():
+    global EPOCH_LENGTH, MIN_BLOCKS, MIN_CERTIFIED
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument('--out', type=Path, help='new directory for the binaries and the copied logs')
     parser.add_argument('--inside', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--bin', type=Path, help=argparse.SUPPRESS)
     parser.add_argument('--work', type=Path, help=argparse.SUPPRESS)
+    parser.add_argument('--epoch-length', type=int, default=EPOCH_LENGTH)
+    parser.add_argument('--min-blocks', type=int, default=MIN_BLOCKS)
+    parser.add_argument('--min-certified', type=int, default=MIN_CERTIFIED)
+    parser.add_argument('--phase1-timeout', type=int, default=600, help='seconds for phase 1')
+    parser.add_argument('--certifier-cmd', default=None, help='a shell command run instead of the testsigner')
+    parser.add_argument('--image', default=None, help='an image built on the e2e image, for the run')
+    parser.add_argument('--mount', action='append', default=[], help='SRC:DST, mounted read-only')
+    parser.add_argument('--steady-state', action='store_true', help='skip phases 2, 3 and 6')
     args = parser.parse_args()
+    if args.epoch_length < 1 or args.min_certified % args.epoch_length:
+        raise SystemExit('--epoch-length must be positive and divide --min-certified')
+    EPOCH_LENGTH, MIN_BLOCKS, MIN_CERTIFIED = args.epoch_length, args.min_blocks, args.min_certified
+    HARNESS.update(certifier_cmd=args.certifier_cmd, steady_state=args.steady_state,
+                   phase1_timeout=args.phase1_timeout)
     if args.inside:
         if not (args.bin and args.work and sys.platform.startswith('linux')):
             raise SystemExit('--inside runs in the Linux container with --bin and --work')
