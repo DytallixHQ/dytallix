@@ -64,7 +64,8 @@ phase 1; --certifier-cmd runs a shell command in the container instead of the
 testsigner (environment TOWER_RPC, TOWER_CHAIN_ID, TOWER_EPOCH_LENGTH,
 TOWER_SEED_HEX, TOWER_WORK); --image runs the container in an image built on
 this one, with --mount SRC:DST read-only volumes; --steady-state skips the
-halt, restart and light-client phases (2, 3 and 6).
+halt, restart and light-client phases (2, 3 and 6); --build-only stops after
+building (binaries, image, seccomp profile), for a chain run elsewhere.
 
 CI-style invocation (Docker and Go on the runner; about 3 minutes of chain
 time after the builds, which take about 2 minutes cold; the work directory with every log is copied to
@@ -171,6 +172,9 @@ def host(args):
          '-e', 'CARGO_INCREMENTAL=0', '-e', 'CARGO_PROFILE_DEV_DEBUG=0', '-w', '/src', IMAGE, 'sh', '-c', build])
     shutil.copy2(Path(__file__), bin_dir / 'run_tower_e2e.py')
     built = time.monotonic()
+    if args.build_only:
+        say(f'built in {built - started:.0f} s: {bin_dir} (image {IMAGE}, seccomp {out / "seccomp.json"})')
+        raise SystemExit(0)  # nothing ran: no PASSED line
     name = f'dyt-tower-e2e-{os.getpid()}'
     mounts = [x for m in args.mount for x in ('-v', f'{m}:ro')]
     command = ['docker', 'run', '--init', '--name', name, '--network', 'none',
@@ -640,6 +644,8 @@ def main():
     parser.add_argument('--image', default=None, help='an image built on the e2e image, for the run')
     parser.add_argument('--mount', action='append', default=[], help='SRC:DST, mounted read-only')
     parser.add_argument('--steady-state', action='store_true', help='skip phases 2, 3 and 6')
+    parser.add_argument('--build-only', action='store_true',
+                        help='build the binaries, the image and the seccomp profile into --out, then stop')
     args = parser.parse_args()
     if args.epoch_length < 1 or args.min_certified % args.epoch_length:
         raise SystemExit('--epoch-length must be positive and divide --min-certified')
