@@ -40,7 +40,9 @@ import results  # noqa: E402
 
 ROOT = results.ROOT
 # Quick faults: the fault injector's scenarios on the sentry and the
-# validator's process restart; host loss is its own runner.
+# validator's process restart; host loss is its own runner. The plan's
+# "sentry restart" is counted as process_kill (a kill, then the restart),
+# an assumption for P01 to confirm: no approval names it separately.
 QUICK_FAULTS = tuple(spec['name'] for spec in faults.SCENARIOS) + ('validator_restart', 'host_loss')
 HEAVY_FAULTS = tuple(results.HEAVY_KPIS)
 # What runs each part on the staging hosts. None: no real-host runner yet.
