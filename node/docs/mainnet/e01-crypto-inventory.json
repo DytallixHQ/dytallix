@@ -366,7 +366,7 @@
       "files": [
         {
           "path": "consensus/cometbft/cmd/dytallix-comet-bridge/application.go",
-          "sha256": "de17170b629ab28ea3ed36ca241212047a5aa91517ed4cabe2582e04b0a206e5"
+          "sha256": "01f1c54a359cd82d5f7dac902caea022b273d75342e2716bb0f9facd6aa06881"
         },
         {
           "path": "consensus/cometbft/cmd/dytallix-comet-bridge/snapshots.go",
