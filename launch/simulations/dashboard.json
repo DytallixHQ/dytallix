@@ -15,7 +15,7 @@
       },
       {
         "path": "launch/LAUNCH_GATES.json",
-        "sha256": "fc93f771feb684f0ccd530f0bc68c94971fa7303b6c19bbe51e77a6f785ae668"
+        "sha256": "49587141207f328bdc15cd72c64fa5a752b8b59ac57e889ac17c6f83cbeed898"
       },
       {
         "path": "launch/simulations/results/campaign/2026-11-03.json",
@@ -1716,43 +1716,43 @@
         "id": "G01",
         "name": "Consensus stability",
         "status": "in_progress",
-        "next": "Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Production consensus parameters, topology, sustained targets and full fault acceptance remain open."
+        "next": "Consensus timing, capacity and fault assumptions are approved; restart and network heal passed 30 times each on staging-2. The engine commit (D06-Q01), state-sync trust source and snapshot peers (D06-Q02), T05, performance and endurance remain open."
       },
       {
         "id": "G02",
         "name": "Consensus safety",
         "status": "in_progress",
-        "next": "Local agreement checks do not cover the complete production fault model, engine evidence coverage or the founder's safety acceptance."
+        "next": "The fault model is approved, evidence handling and state sync are built, and the staging double sign is closed with the signing guard. The state layout freeze (proposed), fault repetitions on the production hosts and acceptance under the acceptance profile remain open."
       },
       {
         "id": "G03",
         "name": "PQC correctness",
         "status": "in_progress",
-        "next": "Production schema acceptance, numeric limits, custody, final-candidate cryptographic qualification and the founder's acceptance remain open. New Rust paths require Linux artifact qualification."
+        "next": "The PQC profile, SLH-DSA root custody design, 3-of-5 root signing and the PQC-only build are in place. Holder custody packets (D10-Q03), G35, final-candidate known-answer, cross-implementation and malformed-input checks, and acceptance remain open."
       },
       {
         "id": "G04",
         "name": "Genesis reproducibility",
         "status": "in_progress",
-        "next": "Required production genesis values, typed consumers and accepted records remain incomplete. File-hash binding does not authenticate an approval or authorize production generation."
+        "next": "The production genesis builder, its byte-for-byte rehearsal and every E05 value are built or approved. The launch records (D08-Q01, D08-Q03, D02-Q02, D09-Q02, D12-Q01), the final input freeze and the signed genesis digest (D13-Q02) remain open."
       },
       {
         "id": "G05",
         "name": "Genesis allocation correctness",
         "status": "in_progress",
-        "next": "Exact beneficiary/custody records and initial issuance decisions remain open. A full-supply fixture does not approve minting all DGT at genesis."
+        "next": "DGT issuance at genesis, the bucket accounts, the holder grants and the 1,000,000 DRT bootstrap are approved. Wallet addresses (D08-Q01), bootstrap rows (D08-Q03), treasury (D02-Q02), the validator self-bond (D09-Q02) and the final ledger remain open."
       },
       {
         "id": "G06",
         "name": "Binary reproducibility",
         "status": "in_progress",
-        "next": "Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Full production distribution freeze, independent clean reproduction, provider review and release acceptance remain open."
+        "next": "The reproducible release, its pinned builder and the two-runner CI comparison are built. The frozen and tagged release candidate (E06), the G35 provider review and acceptance under the acceptance profile remain open."
       },
       {
         "id": "G07",
         "name": "Validator deployment",
         "status": "in_progress",
-        "next": "Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Approved production topology, operators, custody, repeated clean provisioning, monitoring and backups remain open."
+        "next": "The two-host layout, sealed-bundle install, monitoring and backups are approved, and staging-3 installed and verified on the staging hosts. Hosting and storage providers (D12-Q03), the pin plan (D12-Q01), E03, T05 and repeated clean installs remain open."
       },
       {
         "id": "G08",
@@ -1770,103 +1770,103 @@
         "id": "G10",
         "name": "PQC transaction lifecycle",
         "status": "in_progress",
-        "next": "Native selected-client execution passed within the disposable fixture. Production enrollment/recovery custody, final role/fee inputs, hosted acceptance and independent state/receipt inclusion proofs remain open."
+        "next": "Clients verify state proofs and the transaction attack family is built and runs in CI. Header verification, receipt inclusion, the attack runs on the staging hosts, R01 on the final candidate and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G11",
         "name": "Wallet reliability",
         "status": "in_progress",
-        "next": "Native strict CLI startup is qualified within its bounded scope. Durable wallet custody, full application-proof interfaces, accepted public endpoint trust and frozen hosted-wallet acceptance remain open."
+        "next": "The CLI is the launch wallet, with the encrypted keystore and the client channel built. Header verification, the wallet fleet on the staging hosts, R01 and R06 on the final candidate and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G12",
         "name": "DRT transfers",
         "status": "in_progress",
-        "next": "Production DRT bootstrap, fee calibration and final economic qualification remain open."
+        "next": "The bootstrap amount, transfer fee and fee burn are approved, and the load and reconciliation tools are built. The bootstrap rows (D08-Q03), transfers on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G13",
         "name": "DGT transfers",
         "status": "in_progress",
-        "next": "Production beneficiaries, vesting inputs and mint authority remain incomplete; local generic transfer tests do not qualify the final DGT lifecycle."
+        "next": "DGT is all issued at genesis with no mint, and the load tools send DGT in CI. The recipient rows and any vesting (D08-Q01), DGT transfers on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G14",
         "name": "DRT supply accounting",
         "status": "in_progress",
-        "next": "Production controller/observation configuration, bootstrap and burn authority remain unresolved."
+        "next": "The controller, observation, bootstrap amount and fee burn are approved; running totals and the reconciliation report are built. The bootstrap rows (D08-Q03), reconciliation in R01 to R06 and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G15",
         "name": "DGT supply accounting",
         "status": "in_progress",
-        "next": "The cap is approved, but genesis mint scope, later authority and complete production custody inputs are not accepted."
+        "next": "The fixed total, no mint, the penalty escrow and running totals are approved and built. The D08-Q01 rows and any vesting, reconciliation in R01 to R06 and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G16",
         "name": "Staking",
         "status": "in_progress",
-        "next": "Production stake thresholds, operators and locked-principal qualification remain open."
+        "next": "Validator limits are approved, the solo launch is decided and the staking attack family is built. The initial register and self-bond amount (D09-Q02), staking on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G17",
         "name": "Delegation",
         "status": "in_progress",
-        "next": "Final operator/beneficiary records and production delegation qualification remain incomplete."
+        "next": "Delegation rules and the shared 5% penalty are approved, and the staking attack family is built. The initial register (D09-Q02), delegation on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G18",
         "name": "Undelegation",
         "status": "in_progress",
-        "next": "Production withdrawals remain disabled. Approved liability/evidence bounds, full fault attribution, locked-principal implementation, activation/migration and production withdrawal qualification remain open."
+        "next": "Withdrawals from genesis, the evidence limits and locked-stake treatment are approved and built in penalties v1. Parameter migration rules (D09-Q05), a full unbonding on the staging hosts and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G19",
         "name": "Rewards",
         "status": "in_progress",
-        "next": "Production validator-pool rules, treasury authority and issuance configuration remain unresolved."
+        "next": "Reward division, issuance values and the claim path are approved and built, and repeated claims are in the staking attack family. The treasury record (D02-Q02), claims on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G20",
         "name": "Fees",
         "status": "in_progress",
-        "next": "Production numeric fee/resource inputs and general burn/distribution policy remain open."
+        "next": "Fee values, the fee burn and the governed range are approved and built (A6). The capacity check of the limits (T05), fee cases on the staging hosts, R06 and acceptance under acceptance_profile remain open."
       },
       {
         "id": "G21",
         "name": "Slashing",
         "status": "in_progress",
-        "next": "Existing duplicate-vote fixture coverage is bounded. Full engine evidence attribution, production penalty values, locked liability, activation/migration and end-to-end fault acceptance remain open."
+        "next": "The double-sign rule, the 5% rate and the escrow are approved, and penalties v1 is built. No duplicate vote has been penalized on a network, parameter migration (D09-Q05) is open, and acceptance under acceptance_profile remains."
       },
       {
         "id": "G22",
         "name": "Governance",
         "status": "in_progress",
-        "next": "Custodian identities, keys, epochs, measured numeric limits, production wire acceptance and upgrade authority inputs remain open. Broader governance snapshot, timing and execution decisions remain open."
+        "next": "Governance values, production root controls and kit replacement are approved and built; governance attacks run in CI. D11-Q01 and D11-Q03 stay partially approved, the four other kit holders are unconfirmed, and the vote attacks on the staging hosts and acceptance remain open."
       },
       {
         "id": "G23",
         "name": "Treasury controls",
         "status": "in_progress",
-        "next": "Treasury recipient/custody record D02-Q02 and governance authority D11-Q03 remain open; custody balances do not authorize spending."
+        "next": "Treasury spending is POST MAINNET (D07-Q01) and the treasury account is the founder's, publicly listed. D02-Q02, the treasury reward recipient and custody record, and where the founder keeps the treasury keys remain open."
       },
       {
         "id": "G24",
         "name": "Upgrade procedure",
         "status": "in_progress",
-        "next": "The first executor works for the root-bound running candidate. Version-preserving migration history, cross-binary installation/reopen/rollback, production authority inputs and full RC1-to-RC2 qualification remain open."
+        "next": "Upgrade schema 2, handover v2, the later-release start and the T8 drill are built and run in CI. No handover has run on a real host, RC2 is a rehearsal variant only, and R04 on the final candidate and acceptance remain open."
       },
       {
         "id": "G25",
         "name": "RPC stability",
         "status": "in_progress",
-        "next": "Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Hosted endpoint trust, receipt/state proofs, public transport, production services and load/outage/upgrade targets remain open."
+        "next": "The client channel, per-address bounds and the endpoint and flood attacks are built and run in CI. The R03 floods on the staging hosts have not run (last moved by P01_T06_R03_T05_RESCHEDULE_2026-11-19); load, outage and upgrade checks and acceptance remain open."
       },
       {
         "id": "G26",
         "name": "Load capacity",
         "status": "in_progress",
-        "next": "Component timings and queue benchmarks do not measure sustained committed network throughput. Production targets remain unset."
+        "next": "Capacity values, the 180-Sends target, the stepped method and its results path are approved and built. T05 has not run: its window moved three times, last to 23 November (P01_T06_R03_T05_RESCHEDULE_2026-11-19), and no T05 result is recorded."
       },
       {
         "id": "G27",
@@ -1896,31 +1896,31 @@
         "id": "G31",
         "name": "Security",
         "status": "in_progress",
-        "next": "Security acceptance of the frozen candidate under acceptance_profile, production authority/custody, full distribution/provider review and complete production behavior qualification remain open."
+        "next": "The review plan is decided and the pre-freeze guide and first AI self-review exist. The candidate is not frozen; AI reviews of the uncovered areas, findings 1 and 2, the 30-day public review and the founder's sign-off remain open."
       },
       {
         "id": "G32",
         "name": "Documentation",
         "status": "in_progress",
-        "next": "Final production settings, commands, named roles, complete artifact set and the clean-environment runs and the founder's walkthrough remain open."
+        "next": "The generated gate list, runbooks, release guide and review guide exist. The AI review found 29 gates and four triage labels behind the code (finding 4); final values, documents for the frozen candidate and the founder's walkthrough remain open."
       },
       {
         "id": "G33",
         "name": "Developer onboarding",
         "status": "in_progress",
-        "next": "Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Clean-environment onboarding, accepted client distribution, endpoint trust, state/receipt proofs and hosted developer flows remain open."
+        "next": "The SDK and CLI run over the post-quantum client channel, the CLI is the launch wallet and CI drives it end to end. The release is not frozen; the founder's clean-machine walkthrough of the developer instructions and acceptance remain open."
       },
       {
         "id": "G34",
         "name": "Validator onboarding",
         "status": "in_progress",
-        "next": "Initial operator membership/control groups, accepted role/custody records, approved topology/admission rules remain incomplete."
+        "next": "The one-validator launch on two hosts, the validator set values and key tooling are approved and built, and staging runs on the production hosts. D09-Q02 (initial operators and custody), the self-bond amount and D12-Q03 remain open."
       },
       {
         "id": "G35",
         "name": "No quantum-vulnerable asymmetric cryptography inside the production trust boundary",
         "status": "in_progress",
-        "next": "Mandatory veto remains active. Changed Rust paths need Linux rebuild and compiled-artifact inspection. Full OS/provider/distribution, interface/custody, production wire acceptance, independent reproduction and the founder's review remain incomplete."
+        "next": "Mandatory veto remains active. E01 source work is complete and CI checks the inventory. Compiled artifacts and loaded providers (T01), the live peer path (T02), the frozen release and the founder's acceptance remain open."
       }
     ]
   }

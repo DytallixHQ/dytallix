@@ -86,6 +86,8 @@ All 35 gates and eight production records must be accepted for the final compati
 - The selected root-enabled stack passed 182 consensus/client checks plus 6 transport checks natively and 37 checks through actual Linux x86_64 validators. Artifact and source identities remain separately recorded for each run.
 - Four native replicas committed ordinary transactions, freeze and resume. They agreed on receipts and control state. Blocks continued during freeze.
 - Integrated version 2 emergency anchors and atomic upgrade controls in consensus settlement. Local tests cover mandatory transitions, same-block freeze priority, replay and restart.
+- Timing, capacity and fault assumptions are approved: about 5 s blocks with timeout_commit 4 s (P01_E05_VALUES_1_2026-09-30), the capacity, mempool and queue bounds (P01_E05_VALUES_4_2026-10-02, P01_E05_CAPACITY_VALUES_2026-10-10, P01_E05_QUEUE_BOUNDS_2026-10-10), and less than one third of voting power faulty, with no fault tolerated while one validator runs (P01_E05_ENGINEERING_CLOSE_2026-10-03).
+- On dytallix-staging-2 at commit 2a652c1, not the current candidate, 30 validator restarts passed against the 300 s target (reported 28.0 s) and 30 network heals against the 120 s target (reported 20.6 s) (launch/simulations/results/campaign/2026-11-05.json).
 
 **Evidence**
 
@@ -134,9 +136,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve the exact engine version, timing, capacity, fault assumptions, synchronization and retention rules.
-- Run the complete frozen Linux application, bridge and engine on the approved topology.
-- Measure sustained operation and recovery against approved thresholds; complete the applicable final simulations.
+- Fix the exact engine commit and executable hashes (D06-Q01) and the state-sync trust source and snapshot peers (D06-Q02) (launch/DECISIONS_REQUIRED.md).
+- Run T05 on the production hosts: at least 180 basic Sends a block for 30 minutes with nothing lost (P01_T06_T05_CAPACITY_RUN_2026-11-10); last rescheduled to 23 November (P01_T06_R03_T05_RESCHEDULE_2026-11-19), and no result is recorded.
+- Measure the campaign's performance KPIs and the 15-day endurance run at production values (launch/DECISIONS_REQUIRED.md, simulation plan; launch/simulations/dashboard.json).
+- Pass the seven runs on the final candidate and record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Freeze the production consensus profile and limits. Demonstrate stable block production, validator participation and recovery under the approved fault and load conditions.
 
@@ -148,7 +151,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Consensus lead and founder protocol review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Production consensus parameters, topology, sustained targets and full fault acceptance remain open.
+**Current blocker:** Consensus timing, capacity and fault assumptions are approved; restart and network heal passed 30 times each on staging-2. The engine commit (D06-Q01), state-sync trust source and snapshot peers (D06-Q02), T05, performance and endurance remain open.
 
 **Decision and record dependencies:** D06-Q01, D06-Q02, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -174,6 +177,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Signed-header checks followed validator sets from trusted local genesis and confirmed application commitments.
 - Local quorum loss stopped commitment and issuance; restored nodes agreed on state and supply.
 - Latest four-validator compatibility checks preserve commitment and restart behavior.
+- The fault model is approved: less than one third of voting power faulty, none tolerated with one validator (P01_E05_ENGINEERING_CLOSE_2026-10-03). Evidence no longer halts the chain; a first duplicate vote is penalized with removal (CONS-002 DONE, node/docs/mainnet/e04-requirement-triage.md).
+- State sync v1 is built: a snapshot restores to the same application hash, and a CI join proves a two-node join (STATE-003 and SYNC-002, node/docs/mainnet/e04-requirement-triage.md).
+- The staging double sign of 10 November 2026 is closed: the signing guard (#134) refuses every height up to the halt, and its check passed on dytallix-staging-3 on 11 November (launch/operations/incidents/2026-11-10-staging-double-sign.md, launch/operations/runs/2026-11-11-staging-3-t9.md).
 
 **Evidence**
 
@@ -203,9 +209,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve the fault model, finality, evidence, retention and synchronization requirements.
-- Qualify required fault scenarios, state sync and evidence handling on the frozen candidate.
-- Complete the consensus review under acceptance_profile (public review, AI review, founder sign-off; not independent) and resolve every safety ambiguity.
+- Decide the state layout freeze (launch/proposals/STATE_001_LAYOUT_FREEZE_2026-11-28.md) and the state-sync trust source and snapshot peers (D06-Q02).
+- Run the campaign's fault part on the production hosts and reconcile state and signing safety after each (launch/simulations/dashboard.json).
+- Measure catch-up through consensus on a long chain (open item of launch/operations/incidents/2026-11-10-staging-double-sign.md).
+- Record the founder's acceptance under acceptance_profile after the public review and the AI review; there is no independent consensus review (P01_E06_NO_INDEPENDENT_REVIEW_2026-11-13).
 
 **Acceptance requirement:** Demonstrate that the production consensus system preserves finalized history and consistent state under its approved Byzantine fault assumptions, partitions, validator changes and recovery.
 
@@ -217,7 +224,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Consensus lead and founder security review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Local agreement checks do not cover the complete production fault model, engine evidence coverage or the founder's safety acceptance.
+**Current blocker:** The fault model is approved, evidence handling and state sync are built, and the staging double sign is closed with the signing guard. The state layout freeze (proposed), fault repetitions on the production hosts and acceptance under the acceptance profile remain open.
 
 **Decision and record dependencies:** D06-Q01, D06-Q02, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -252,6 +259,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Implemented a development SLH-DSA emergency-control verifier with exact helper refusal protocol, distinct infrastructure errors, canonical authorization bytes, bounded inputs and real-helper verification evidence.
 - Built the current SLH-DSA Linux helper. Five Linux checks cover actual emergency verification and refusal/infrastructure outcomes. Recorded the approved three-of-five emergency policy with independent human custody inputs still unset. Actual native execution verified three-of-five freeze/resume, threshold refusal, and recorded control signatures on restart.
 - Implemented chain/genesis/candidate/epoch/policy-bound emergency controls, bounded signed windows, evidence-bound resume and action-separated SLH-DSA upgrade verification.
+- Root keys are SLH-DSA-SHAKE-256s (P01_E05_CUSTODY_2026-09-30), held as five kits by five people, any three acting (P01_E05_ROOT_KEY_HOLDERS_2026-10-07); production activation A1 to A7, including 3-of-5 root genesis signing, is done (node/docs/architecture/production-activation-v1.md).
+- The engine fork's classical code is deleted, so PQC-only is the one build, and check_no_classical.py refuses a classical or TLS crate in CI (gaps 19 and 20, node/docs/mainnet/e04-requirement-triage.md).
+- Kit replacement is built (node/docs/architecture/root-kit-replacement-v1.md; launch/GENESIS_FRAMEWORK.md section 7), and the node now decodes its control strictly (P01_E05_KIT_CANONICAL_2026-11-04).
 
 **Evidence**
 
@@ -343,9 +353,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve and qualify production root schemas, manifest contents, custody, role parameters and migration rules. Extend the tested file binding and durable action consumers beyond development genesis.
-- Bind known-answer, cross-implementation, malformed-input and side-channel review to the final candidate.
-- Resolve the remaining G35 profile/provider boundaries and record the founder's cryptographic acceptance (acceptance_profile; not independent).
+- Confirm the four other holders, rehearse the ceremony and fill the custody packets (D10-Q03; launch/GENESIS_FRAMEWORK.md section 6, steps 2 to 4).
+- Bind known-answer, cross-implementation and malformed-input checks to the frozen candidate.
+- Resolve the G35 provider boundaries and record the founder's acceptance under acceptance_profile; there is no independent cryptographic review (P01_E06_NO_INDEPENDENT_REVIEW_2026-11-13).
 
 **Acceptance requirement:** Freeze and qualify the role-specific PQC architecture, key and signature encodings, domain separation, replay protection, key handling and fail-closed behavior. Complete known-answer, cross-implementation and malformed-input checks.
 
@@ -358,7 +368,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Cryptography lead and founder cryptographic review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Production schema acceptance, numeric limits, custody, final-candidate cryptographic qualification and the founder's acceptance remain open. New Rust paths require Linux artifact qualification.
+**Current blocker:** The PQC profile, SLH-DSA root custody design, 3-of-5 root signing and the PQC-only build are in place. Holder custody packets (D10-Q03), G35, final-candidate known-answer, cross-implementation and malformed-input checks, and acceptance remain open.
 
 **Decision and record dependencies:** D10-Q01, D10-Q02, D10-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -384,6 +394,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Seven retained Rust application checks verified initialization, commitment binding and restart.
 - Maintained typed input checks passed 53 tests and ten supported fixture checks. They bind exact native/application bytes, amounts, vesting, validator mappings and public peer pins. Source reconciliation preserves unsupported root, governance and approval fields.
 - A public-evidence checker bound 17 populated record references to saved file hashes;17 tests passed. The packet accounts for all 34 existing canonical question IDs and preserves 141 unset reference fields.
+- The genesis builder writes one mode per build; a production build writes the production mode with all three root controls, and the production rehearsal rebuilds byte for byte (A7, node/docs/architecture/production-activation-v1.md; node/docs/mainnet/e05-genesis-builder.md).
+- Network identity is approved: dytallix-mainnet-1, with the genesis time set at the final freeze (P01_E05_CHAIN_IDENTITY_2026-10-03).
+- All 225 E05 values are approved, derived or dropped, and none is open (launch/E05_INTAKE.md).
 
 **Evidence**
 
@@ -413,9 +426,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Complete the eight production records, network identity and 11 unset runtime bindings.
-- Complete the remaining typed consumer adapters and reviewed production-generation support.
-- Generate and independently reproduce permanent genesis; record each validator verification and authorized acceptance.
+- Complete the launch records: allocation and DRT bootstrap rows, treasury, validator register and pin plan (launch/E05_INTAKE.md, Records).
+- Freeze the final inputs, including the allocation ledger and the genesis time (launch/GENESIS_FRAMEWORK.md section 6, step 8).
+- Reproduce the digest, have three of five holders sign it, and record the genesis digest (D13-Q02; section 6, step 9).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Generate deterministic production genesis from approved explicit inputs. Hash the final bytes. Require independent reproduction and identical genesis-hash verification by every validator.
 
@@ -428,7 +442,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Release lead, founder genesis verification with CI reproduction and validator operators. The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Required production genesis values, typed consumers and accepted records remain incomplete. File-hash binding does not authenticate an approval or authorize production generation.
+**Current blocker:** The production genesis builder, its byte-for-byte rehearsal and every E05 value are built or approved. The launch records (D08-Q01, D08-Q03, D02-Q02, D09-Q02, D12-Q01), the final input freeze and the signed genesis digest (D13-Q02) remain open.
 
 **Decision and record dependencies:** D08-Q01, D08-Q02, D08-Q03, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D10-Q01, D10-Q02, D10-Q03, D13-Q01, D13-Q02, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -453,6 +467,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Genesis preparation checks bucket totals, unique accounts, explicit vesting and funded stake.
 - Eight record packets preserve approved totals without inventing beneficiaries or initial mint authority.
 - Added typed cross-file checks for supplied allocation amounts, vesting, funded delegations and operator mappings. The development fixture passed supported checks without changing approved economics or granting recipient/custody acceptance.
+- All 1,000,000,000 DGT are issued at genesis and never minted again (D05-Q02, P01_E04_POLICY_2026-09-29).
+- The DRT bootstrap stays at 1,000,000 DRT, with only its per-account rows open (P01_E05_DRT_SUPPLY_2026-10-10).
+- Each bucket is one publicly listed founder account (P01_E05_SOLO_LAUNCH_2026-10-03), and the five root key holders get 20,000 DGT each from Team and advisors (P01_E05_ROOT_KEY_HOLDERS_2026-10-07).
 
 **Evidence**
 
@@ -475,9 +492,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve DGT initial issuance and DRT bootstrap policy.
-- Supply verified recipients, vesting schedules, initial delegations, treasury and custody acceptances.
-- Reconcile the final generated allocation ledger and independently verify the genesis hash.
+- Record the holder wallet addresses (D08-Q01) and decide the DRT bootstrap accounts, holders included as proposed (D08-Q03; launch/GENESIS_FRAMEWORK.md section 1).
+- Decide the treasury account and custody (D02-Q02) and the validator self-bond amount (D09-Q02).
+- Freeze the allocation ledger with bucket, holder, validator and DRT bootstrap rows and reconcile it to the generated genesis (launch/GENESIS_FRAMEWORK.md section 6, step 8).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Reconcile every production genesis allocation to the approved supply in integer base units. Verify recipients, custody, vesting, delegation, validator funding and initial DRT bootstrap.
 
@@ -491,7 +509,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Economics lead, custodians and founder genesis verification with CI reproduction. The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Exact beneficiary/custody records and initial issuance decisions remain open. A full-supply fixture does not approve minting all DGT at genesis.
+**Current blocker:** DGT issuance at genesis, the bucket accounts, the holder grants and the 1,000,000 DRT bootstrap are approved. Wallet addresses (D08-Q01), bootstrap rows (D08-Q03), treasury (D02-Q02), the validator self-bond (D09-Q02) and the final ledger remain open.
 
 **Decision and record dependencies:** D05-Q01, D05-Q02, D08-Q01, D08-Q02, D08-Q03, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D13-Q01, D13-Q02. See exact questions and source status in this gate's JSON record.
 
@@ -522,6 +540,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Preserved the prior sealed Linux release and verified 1917 retained files. Ran the unchanged packaged strict CLI natively on Hetzner. Bound the new helper source to local test evidence; no rebuilt Linux application or independent reproduction is claimed.
 - Rebuilt the current Linux x86_64 application and updated root helper from pinned source and dependency inputs. Inspected exact artifacts and preserved prior evidence. The pinned application/helper ran in the native four-node fixture.
 - Pinned 429 current source files, preserved the prior sealed artifact evidence and recorded commands and test-source hashes for the changed Rust implementation.
+- The E06 release is built: a pinned builder makes static Linux x86_64 binaries with SHA256SUMS, SHA512SUMS, a build record and an SBOM (release/README.md, P01_E06_RELEASE_2026-10-05, P01_E06_STATIC_RELEASE_2026-10-05).
+- CI builds the release set twice on separate runners and requires identical checksums, build records and SBOMs (.github/workflows/mainnet-release.yml).
+- There is no node container; nodes run natively under the supervisor, and only the builder image is published (release/README.md).
 
 **Evidence**
 
@@ -599,9 +620,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Freeze all production binaries, Rust application, bridge, wallet, SDK, container and dependencies with exact hashes.
-- Reproduce the full set on an independently controlled clean builder and execute the intended Linux targets.
-- Complete dependency/provider review, provenance and authorized release acceptance.
+- Freeze and tag the release candidate after the staging runs (P01_E06_REVIEW_ORDER_2026-10-10; review.e06.freeze in launch/simulations/dashboard.json).
+- Hold the 30-day public review and the AI review of the frozen candidate, fix, and build the final candidate (launch/GENESIS_FRAMEWORK.md section 6, step 6).
+- Bind the release manifest's SHA-512 into the genesis at the final freeze (release/README.md).
+- Complete the G35 provider review and record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Freeze the full production source and artifact set, build environment, locks, checksums, container image, dependency inventory and release manifest. Reproduce identical production binaries on an independent clean machine.
 
@@ -613,7 +635,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Release lead and founder build review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Full production distribution freeze, independent clean reproduction, provider review and release acceptance remain open.
+**Current blocker:** The reproducible release, its pinned builder and the two-runner CI comparison are built. The frozen and tagged release candidate (E06), the G35 provider review and acceptance under the acceptance profile remain open.
 
 **Decision and record dependencies:** D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -646,6 +668,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Prepared current emergency and upgrade application changes for the next native qualification. No remote deployment occurred; the prior service-preservation record remains unchanged.
 - Candidate 15 development-only native admission passed on four nodes. Both cancellation and both owner-loss cases passed. The two deadline cases did not qualify. The controlled SIGSTOP probe was denied before injection; all case cleanup and protected-host afterchecks passed.
 - Three additional native normal-admission trials produced 24 exact post-GO helper exit samples. Each trial passed owned cleanup and Falkenstein/Ashburn preservation checks. The samples do not qualify either deadline case.
+- The host layout is approved: two Hetzner hosts, the private validator and the sentry that serves clients, on Ubuntu 24.04 from digest-checked sealed bundles, kept at 4 GB with a 3 GiB node limit (P01_E05_HOSTS_2026-10-06, P01_E05_TWO_SEATS_2026-10-11, P01_T06_STAGING_HOST_MEMORY_2026-11-13).
+- dytallix-staging-3 was installed on the staging hosts on 11 November 2026, and host_install.py verify passed in the T9 drill (P01_T06_STAGING_3_INSTALL_2026-11-11, launch/operations/runs/2026-11-11-staging-3-t9.md).
+- Monitoring, alert routing and off-host backups are approved (P01_E05_MONITORING_SERVICES_2026-10-12, P01_E05_ALERT_ROUTING_2026-10-14, P01_E05_DISASTER_RECOVERY_2026-10-07), and the validator unit keeps Restart=no (P01_T06_RESTART_POLICY_2026-11-13).
 
 **Evidence**
 
@@ -714,10 +739,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve operators, hosts, topology, service roles, funding, custody and the verified root-helper execution path.
-- Qualify the exact accepted stack on approved x86_64 staging hosts with monitoring, logs and backups.
-- Demonstrate repeated clean provisioning, secure paths, synchronization and consensus participation under named operators.
-- Qualify both deadline cases with a reviewed test method under the effective service policy; run a common seven-case aggregate and the full 40 service checks on one current candidate.
+- Choose the hosting and storage providers (D12-Q03) and release the pin plan (D12-Q01) (launch/GENESIS_FRAMEWORK.md section 7; launch/E05_INTAKE.md).
+- Run the E03 negative-peer tests and T05 on the production hosts; both are still planned (launch/simulations/dashboard.json).
+- Qualify both deadline cases and run the full service checks on one current candidate (carried over; no newer record found).
+- Rebuild the hosts clean for each of the seven runs on the final candidate (launch/MAINNET_EXECUTION_PLAN.md) and record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Deploy the production validator stack repeatedly from clean approved servers using documented automation. Configure security, genesis, keys, peers, monitoring, logs and backups; synchronize and join consensus.
 
@@ -730,7 +755,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** SRE lead and named validator operators. The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Approved production topology, operators, custody, repeated clean provisioning, monitoring and backups remain open.
+**Current blocker:** The two-host layout, sealed-bundle install, monitoring and backups are approved, and staging-3 installed and verified on the staging hosts. Hosting and storage providers (D12-Q03), the pin plan (D12-Q01), E03, T05 and repeated clean installs remain open.
 
 **Decision and record dependencies:** D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -919,6 +944,8 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Exercised the extracted strict Linux CLI through the actual adapter, IPC bridge, consensus engine and application. Verified submission, no-quorum behavior, commitment, matching receipts and restart persistence in the isolated service fixture.
 - Integrated development emergency controls with ordinary transaction admission and execution. Freeze controls take priority throughout their block; frozen user actions cannot consume fees or nonces. Resume permits user actions only from the next block.
 - The actual Linux client submitted through the native consensus RPC path. A fresh current-nonce transaction was refused specifically during freeze, then committed after resume with one nonce increment and matching replica receipts.
+- The SDK and CLI verify state proofs to the state root and the application hash, and the CLI pins the chain before signing (node/docs/mainnet/e04-requirement-triage.md, gap 8, K-c1 and K-d).
+- The transaction attack family is built: all 17 types, including wrong-key signatures, the wrong chain, expired transactions, stale and conflicting nonces and re-signed copies, each counted only when the node refuses it for the type's reason (attacks.py; node/docs/mainnet/launch-rehearsals.md).
 
 **Evidence**
 
@@ -999,9 +1026,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Qualify the final candidate with production role/fee/recovery inputs and current maintained clients.
-- Complete independent committed-state and receipt inclusion verification.
-- Complete account enrollment/migration, recovery custody and hosted end-to-end acceptance.
+- Verify block headers in the SDK, deferred as later (API-003, decision 3), so state proofs rest on a verified application hash; no receipt inclusion proof is recorded (node/docs/mainnet/e04-requirement-triage.md; node/docs/architecture/clients-v1.md).
+- Run the transaction family on the staging hosts, at least 3,000 attempts per type with zero successes (P01_T06_SIMULATION_INPUTS_2026-10-14).
+- Run R01 on the final candidate on the production hosts (node/docs/mainnet/launch-rehearsals.md; launch/GENESIS_FRAMEWORK.md section 6, step 7).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Qualify the complete PQC transaction lifecycle from account authority and exact signing bytes through admission, commitment, fees, receipts and persistence. Reject wrong keys, networks, replay and stale authorization.
 
@@ -1012,7 +1040,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Runtime and wallet leads; founder transaction review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Native selected-client execution passed within the disposable fixture. Production enrollment/recovery custody, final role/fee inputs, hosted acceptance and independent state/receipt inclusion proofs remain open.
+**Current blocker:** Clients verify state proofs and the transaction attack family is built and runs in CI. Header verification, receipt inclusion, the attack runs on the staging hosts, R01 on the final candidate and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D04-Q01, D04-Q02, D10-Q01, D10-Q02, D10-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1040,6 +1068,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Latest batch integrated the regressions into maintained source and reproduced all four generated wallet assets.
 - The underlying ordinary SDK and explicit local HTTP CLI passed focused signing/client checks and combined consensus receipt/restart tests. No new hosted-browser qualification is claimed.
 - The strict Linux SDK bundle now has native help/version startup evidence on Hetzner in addition to the prior local bundle and service tests. This queue did not run the hosted wallet or qualify durable wallet custody.
+- Keystore v2 encrypts each private key with AES-256-GCM under an Argon2id key and refuses version 1 files for signing until `dytallix wallet migrate` (#298; node/docs/architecture/keystore-v2.md).
+- P01 made the CLI the launch wallet, with key creation, encrypted keystore, recovery, signing, fees and receipts; a graphical wallet is post-mainnet work (P01_E05_ENGINEERING_CLOSE_2026-10-03).
+- The SDK and CLI reach remote nodes over the post-quantum client channel with pinned endpoint keys, and check_no_classical.py refuses any TLS crate in the mainnet lockfiles in CI (#302 to #306; node/docs/mainnet/e04-requirement-triage.md, gap 19).
 
 **Evidence**
 
@@ -1075,9 +1106,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Complete the full wallet interface and encrypted custody/import/recovery matrix, including device restart and upgrade.
-- Qualify the frozen hosted assets with independent RPC trust, state and receipt inclusion evidence.
-- Repeat negative, reconnect, reload and chain-restart cases with the final maintained candidate.
+- Verify block headers in the SDK, deferred as later (API-003, decision 3), so state proofs rest on a verified application hash; no receipt inclusion proof is recorded (node/docs/mainnet/e04-requirement-triage.md; node/docs/architecture/clients-v1.md).
+- Run the wallet fleet on the staging hosts: create, fund, sign at tracked nonces and submit through the client channel (load.py; node/docs/mainnet/launch-rehearsals.md, T3).
+- Run R01 and R06 on the final candidate on the production hosts (node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Qualify wallet creation, encrypted key storage, persistence, import/recovery, signing, fees, nonces, failures, RPC reconnect, device/application restart and upgrades. Prevent silent loss of asset access.
 
@@ -1088,7 +1120,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Wallet lead, custody reviewer and founder client review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Native strict CLI startup is qualified within its bounded scope. Durable wallet custody, full application-proof interfaces, accepted public endpoint trust and frozen hosted-wallet acceptance remain open.
+**Current blocker:** The CLI is the launch wallet, with the encrypted keystore and the client channel built. Header verification, the wallet fleet on the staging hosts, R01 and R06 on the final candidate and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D04-Q01, D04-Q02, D10-Q01, D10-Q02, D10-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1111,6 +1143,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 - Shared six-decimal units and ordinary signed Send execution have local checks.
 - Actual-engine native/browser runs check successful transfers, charged failures, out-of-gas, nonce changes, receipts and restart.
+- The DRT bootstrap is 1,000,000 DRT, DRT has no supply cap, and every transaction fee is burned at the end of its block (P01_E05_DRT_SUPPLY_2026-10-10).
+- A basic transfer costs 1 DRT, governed between 0.1 and 10 DRT; the first transfer to an address burns a 10 DRT creation fee (P01_E05_VALUES_2_2026-09-30, D04-Q01; launch/MAINNET_V1_SPEC.md, Accounts).
+- The load generator signs DRT and DGT sends with the release CLI, and the reconciliation report checks genesis plus emitted minus burned; both are proven in CI (load.py, reconcile.py; node/docs/mainnet/launch-rehearsals.md, T3 and T6).
 
 **Evidence**
 
@@ -1138,9 +1173,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve and configure initial DRT funding, fees, custody and transfer restrictions.
-- Run DRT transfer, insufficient-funds, failure, duplicate and restart cases on the frozen network.
-- Reconcile every transfer and fee with the production supply ledger and record the founder's acceptance.
+- Decide the DRT bootstrap rows, including whether the root key holders' accounts receive a share (D08-Q03, OPEN in launch/MAINNET_DECISION_REGISTER.json; launch/GENESIS_FRAMEWORK.md section 7).
+- Run the transaction family on the staging hosts, at least 3,000 attempts per type (P01_T06_SIMULATION_INPUTS_2026-10-14).
+- Run R01 and R06 on the final candidate with supply reconciled at each checkpoint (node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Execute signed DRT transfers through the frozen network. Verify authorization, balances, fees, failures, replay protection and restart persistence; reconcile all balance changes to global DRT supply.
 
@@ -1151,7 +1187,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Runtime/economics leads and founder accounting review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Production DRT bootstrap, fee calibration and final economic qualification remain open.
+**Current blocker:** The bootstrap amount, transfer fee and fee burn are approved, and the load and reconciliation tools are built. The bootstrap rows (D08-Q03), transfers on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D04-Q01, D04-Q02, D05-Q01, D05-Q02, D08-Q01, D08-Q02, D08-Q03, D10-Q01, D10-Q02, D10-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1173,6 +1209,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 - Shared DGT units and cap checks are implemented.
 - Ordinary execution checks actual debit owners and rejects locked stake-only funds for unrestricted transfers.
+- All 1,000,000,000 DGT are issued at genesis and the runtime mint path is removed (P01_E04_POLICY_2026-09-29, D05-Q02).
+- Genesis holds one founder account per bucket, and the five root key holders receive 20,000 DGT each, unlocked (P01_E05_SOLO_LAUNCH_2026-10-03; P01_E05_ROOT_KEY_HOLDERS_2026-10-07; launch/GENESIS_FRAMEWORK.md section 1).
+- The load generator signs DGT sends with the release CLI, proven in CI (load.py; node/docs/mainnet/launch-rehearsals.md, T3).
 
 **Evidence**
 
@@ -1192,9 +1231,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Complete production DGT allocation, vesting and initial mint decisions.
-- Qualify transferable and locked balances through maintained clients and the frozen chain, including failure and restart.
-- Reconcile transfers, custody and supply and record the founder's acceptance.
+- Decide the D08-Q01 rows: addresses, amounts and whether any vesting applies; production vesting is neither approved nor built (launch/GENESIS_FRAMEWORK.md sections 1 and 7).
+- Run the transaction family, including spending more than the eligible balance, on the staging hosts, at least 3,000 attempts per type (P01_T06_SIMULATION_INPUTS_2026-10-14).
+- Run R01 and R06 on the final candidate on the production hosts (node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Execute signed DGT transfers through the frozen network. Enforce ownership and vesting restrictions. Verify balances, fees, failures, replay protection and persistence against global DGT supply.
 
@@ -1205,7 +1245,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Runtime/economics leads and founder accounting review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Production beneficiaries, vesting inputs and mint authority remain incomplete; local generic transfer tests do not qualify the final DGT lifecycle.
+**Current blocker:** DGT is all issued at genesis with no mint, and the load tools send DGT in CI. The recipient rows and any vesting (D08-Q01), DGT transfers on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D05-Q01, D05-Q02, D08-Q01, D08-Q02, D08-Q03, D10-Q01, D10-Q02, D10-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1228,6 +1268,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Approved epoch scheduling splits each budget 40/30/30 with a separate remainder reserve. Only issued block amounts enter supply.
 - Atomic writes bind controller state, observations, issuance, pools, fees, claims and receipts. Retry and restart tests prevent duplicate issuance.
 - Actual-engine tests retain local supply agreement through quorum loss and restart.
+- The issuance controller is approved: 1,000 DRT a block, falling linearly to 500 above 50% utilization, over 17,280-block epochs, with the observation derived from committed blocks (P01_E05_VALUES_2_2026-09-30; P01_E05_VALUES_3_2026-09-30; P01_E04_POLICY_2026-09-29, D01-Q02).
+- DRT has no cap: supply is the 1,000,000 DRT bootstrap plus emitted minus burned, and every fee is burned in its block (P01_E05_DRT_SUPPLY_2026-10-10).
+- The per-block supply check reads running account totals (#269; node/docs/mainnet/e04-requirement-triage.md, gap 5), and the reconciliation report is proven in CI (reconcile.py; node/docs/mainnet/launch-rehearsals.md, T6).
 
 **Evidence**
 
@@ -1252,9 +1295,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve controller version/calibration, epoch N, observations, initial supply, burn rules and pause/resume or archival behavior.
-- Connect accepted recipient and custody records to final configuration.
-- Run complete invariant, edge, failed-write and recovery checks on the frozen production candidate.
+- Decide the DRT bootstrap rows (D08-Q03, OPEN in launch/MAINNET_DECISION_REGISTER.json).
+- Rescale the proportional gain if the capacity tests (T05) show blocks cannot fill completely (P01_E05_VALUES_3_2026-09-30). T05 is scheduled for 23 November 2026 (P01_T06_R03_T05_RESCHEDULE_2026-11-19); no T05 result is in the repository.
+- Reconcile supply at every checkpoint of R01 to R06 on the final candidate (node/docs/mainnet/launch-rehearsals.md, Integrity).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Define DRT supply authority and parameters. Prove that minted minus burned amounts equal supply changes, rewards reconcile to issuance, and fees reconcile to custody/distribution/burning under all supported outcomes.
 
@@ -1266,7 +1310,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Economics/runtime leads and founder supply review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Production controller/observation configuration, bootstrap and burn authority remain unresolved.
+**Current blocker:** The controller, observation, bootstrap amount and fee burn are approved; running totals and the reconciliation report are built. The bootstrap rows (D08-Q03), reconciliation in R01 to R06 and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D01-Q01, D01-Q02, D02-Q01, D02-Q02, D03-Q01, D04-Q01, D04-Q02, D05-Q01, D05-Q02, D08-Q01, D08-Q02, D08-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1289,6 +1333,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - One billion DGT and six decimals are approved; integer allocation totals reconcile to 10^15 base units.
 - Lifecycle and penalty custody tests preserve funded principal and separate penalty reserve.
 - Genesis preparation checks allocation totals, funded stake and vesting input consistency.
+- The DGT total is fixed: all of it is issued at genesis, nothing mints it later and none is burned (P01_E04_POLICY_2026-09-29, D05-Q02).
+- Penalized DGT moves to a permanent escrow nothing can spend, and penalties v1 is built, PN-a to PN-d (P01_E04_PENALTIES_2026-09-30; commit 09c8ce0; node/docs/architecture/penalties-v1.md).
+- Running account totals hold liquid uDGT and uDRT, and the per-block check reads no other account (#269; node/docs/mainnet/e04-requirement-triage.md, gap 5).
 
 **Evidence**
 
@@ -1310,9 +1357,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve full-versus-partial initial issuance and later mint/burn authority.
-- Supply exact allocations and vesting records; qualify locked-principal liability.
-- Reconcile every production account, pool, stake and reserve through lifecycle, failure and restart.
+- Decide the D08-Q01 rows: addresses, amounts and any vesting (OPEN in launch/MAINNET_DECISION_REGISTER.json).
+- Decide where the founder keeps the bucket and treasury keys (launch/GENESIS_FRAMEWORK.md section 7, open).
+- Reconcile supply at every checkpoint of R01 to R06 on the final candidate, with DGT unchanged (node/docs/mainnet/launch-rehearsals.md, Integrity).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Enforce the approved DGT cap and exact integer supply reconciliation across genesis, transfers, vesting, staking, unbonding, penalties and withdrawals. Define initial mint and any future mint/burn authority.
 
@@ -1324,7 +1372,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Economics/runtime leads and founder supply review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** The cap is approved, but genesis mint scope, later authority and complete production custody inputs are not accepted.
+**Current blocker:** The fixed total, no mint, the penalty escrow and running totals are approved and built. The D08-Q01 rows and any vesting, reconciliation in R01 to R06 and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D05-Q01, D05-Q02, D08-Q01, D08-Q02, D08-Q03, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1347,6 +1395,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Batch 8 implements one power unit per effective bonded uDGT, funded self-bond checks and H+2 activation.
 - Local six-node lifecycle checks cover registration, delegation, unbonding, key rotation and exit.
 - Ordinary runtime integrates signed stake actions with fees and atomic persistence.
+- Validator values are approved: at most 16 active, governed between 4 and 32, and a 100,000 DGT minimum self-bond, governed between 10,000 and 1,000,000 DGT (P01_E05_VALUES_2_2026-09-30, D09-Q01).
+- At launch the founder runs the only validator, with its self-bond from the Ecosystem growth bucket (P01_E05_SOLO_LAUNCH_2026-10-03).
+- The staking attack family is built: seven types signed by the release CLI and the validator key tool, proven by the CI staking-campaign step (staking.py, #113; node/docs/mainnet/launch-rehearsals.md).
 
 **Evidence**
 
@@ -1368,9 +1419,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve self-bond, active-set limits, operator registry and final eligibility parameters.
-- Complete vesting and locked-principal rules and final production records.
-- Qualify the complete signed staking lifecycle and supply reconciliation on the frozen network.
+- Decide the initial validator register and self-bond amount (D09-Q02, OPEN in launch/MAINNET_DECISION_REGISTER.json; launch/GENESIS_FRAMEWORK.md section 7).
+- Run the staking family on the staging hosts, at least 3,000 attempts per type (P01_T06_SIMULATION_INPUTS_2026-10-14).
+- Run R01 and R06 on the final candidate, with bonding, unbonding to maturity and claims (node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Qualify funded staking, exact bonded voting power, self-bond eligibility, validator participation and reward entitlement. Preserve principal and vesting restrictions across H+2 changes, failures and restart.
 
@@ -1381,7 +1433,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Validator/economics leads and founder lifecycle review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Production stake thresholds, operators and locked-principal qualification remain open.
+**Current blocker:** Validator limits are approved, the solo launch is decided and the staking attack family is built. The initial register and self-bond amount (D09-Q02), staking on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D02-Q01, D02-Q02, D08-Q01, D08-Q02, D08-Q03, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1403,6 +1455,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 - Approved rules credit funded bonded stake to its owner and count self-stake once. Liquid and unbonding funds have no power.
 - H+2 delegation changes passed local six-node lifecycle checks; signed RewardBond uses common fee/storage integration.
+- Owners bond to a validator with no commission, and a delegation bond has no minimum by design (launch/MAINNET_V1_SPEC.md, Staking; P01_T04_ATTACK_TYPES_2026-11-04).
+- Delegated and vesting-locked stake share the validator's 5% duplicate-vote penalty (P01_E04_PENALTIES_2026-09-30; P01_E05_VALUES_1_2026-09-30).
+- The staking attack family covers bonds to an unknown validator and unbonding more than is bonded, proven by the CI staking-campaign step (staking.py; node/docs/mainnet/launch-rehearsals.md).
 
 **Evidence**
 
@@ -1424,9 +1479,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Bind accepted operators, beneficiary permissions and production admission values.
-- Qualify delegation concentration, failure, replay and restart behavior with final custody and authority.
-- Reconcile delegated positions, rewards and global supply on the frozen candidate.
+- Decide the initial validator register (D09-Q02, OPEN in launch/MAINNET_DECISION_REGISTER.json).
+- Run the staking family on the staging hosts, at least 3,000 attempts per type (P01_T06_SIMULATION_INPUTS_2026-10-14).
+- Run R01 (DGT bonded to the validator) and R06 (bonding, unbonding and claims across 1,000 wallets) on the final candidate (node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Qualify owner-authorized delegation to eligible validators with exact power and rewards, zero staking-pool commission, preserved vesting restrictions and atomic custody changes.
 
@@ -1437,7 +1493,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Validator/economics leads and founder lifecycle review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Final operator/beneficiary records and production delegation qualification remain incomplete.
+**Current blocker:** Delegation rules and the shared 5% penalty are approved, and the staking attack family is built. The initial register (D09-Q02), delegation on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D02-Q01, D02-Q02, D08-Q01, D08-Q02, D08-Q03, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D11-Q01, D11-Q02, D11-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1461,6 +1517,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Batch 9 locally checks exposure, dual maturity, penalties and one-time owner withdrawal.
 - Batch 10 filters durable processed transactions before repeat admission; runtime checks restart and failed writes.
 - Revalidated selected liability and withdrawal tests while preserving production guards. The current matrix separates development penalty-profile withdrawals from disabled production/lifecycle withdrawal and missing locked-principal liability qualification.
+- Withdrawals work from genesis: an unbond is withdrawable once both evidence age limits plus margins have passed and no penalty on it is unsettled, and locked stake is treated like unlocked stake (P01_E04_PENALTIES_2026-09-30).
+- Evidence limits are 14 days (241,920 blocks) with 1-hour (720-block) margins (P01_E05_VALUES_1_2026-09-30, D09-Q03).
+- Penalties v1 is built, PN-a to PN-d: the launch configuration requires withdrawals and penalties, and a penalized chain restarts after its incidents are pruned (commit 09c8ce0; node/docs/architecture/penalties-v1.md).
 
 **Evidence**
 
@@ -1490,9 +1549,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve evidence limits, margins, penalty/withdrawal and locked-principal rules.
-- Complete actual engine evidence coverage before enabling production withdrawals.
-- Qualify maturity, rapid undelegation, failure, replay, key rotation and recovery on the frozen candidate.
+- Decide the parameter migration rules (D09-Q05, PARTIALLY_APPROVED in launch/MAINNET_DECISION_REGISTER.json).
+- Run the early-withdrawal and over-unbond types on the staging hosts, at least 3,000 attempts each (staking.py; P01_T06_SIMULATION_INPUTS_2026-10-14).
+- Complete a full 14-day unbonding in the campaign's endurance run (node/docs/mainnet/launch-rehearsals.md, Statistical campaign).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Qualify undelegation, maturity, liability settlement and owner withdrawals. Retain locked-principal restrictions and both evidence-age limits; release principal exactly once after all liabilities settle.
 
@@ -1503,7 +1563,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Validator/economics leads and founder liability review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Production withdrawals remain disabled. Approved liability/evidence bounds, full fault attribution, locked-principal implementation, activation/migration and production withdrawal qualification remain open.
+**Current blocker:** Withdrawals from genesis, the evidence limits and locked-stake treatment are approved and built in penalties v1. Parameter migration rules (D09-Q05), a full unbonding on the staging hosts and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D08-Q01, D08-Q02, D08-Q03, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1529,6 +1589,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Approved one-finalized-block intervals use parent-state eligibility, exact floor allocation and no staking-pool commission.
 - Separate rounding/inactive reserves have no automatic recipient or sweep.
 - Signed claim tests cover prewrite failure and lost acknowledgement; atomic issuance integration and actual-engine checks are retained.
+- The validator share of issuance is divided every block by voting power, the staking share is paid pro rata to bonded stake and one RewardClaim pays both; fees v1 FE1 to FE3 are done (node/docs/architecture/fees-v1.md; launch/MAINNET_V1_SPEC.md, Rewards).
+- Issuance values are approved: 1,000 DRT a block falling linearly to 500, over 17,280-block epochs split 40/30/30 (P01_E05_VALUES_2_2026-09-30; P01_E05_VALUES_3_2026-09-30; launch/GENESIS_FRAMEWORK.md section 1).
+- Repeated reward claims are a type in the staking attack family, proven by the CI staking-campaign step (staking.py; node/docs/mainnet/launch-rehearsals.md).
 
 **Evidence**
 
@@ -1562,9 +1625,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve separate validator-pool eligibility, treasury recipient/custody, controller parameters and observation inputs.
-- Qualify final reward recipients, interval edges, zero eligibility, claims, recovery and supply accounting.
-- Retain the retired legacy rounding defect as diagnostic history; do not represent retirement as a repair.
+- Record the treasury account and its custody (D02-Q02, OPEN in launch/MAINNET_DECISION_REGISTER.json; launch/MAINNET_V1_SPEC.md, Treasury).
+- Run the repeated-claim type on the staging hosts, at least 3,000 attempts (P01_T06_SIMULATION_INPUTS_2026-10-14), and accrue and claim rewards over at least 15 epochs in the endurance run and in R01 and R06 (node/docs/mainnet/launch-rehearsals.md).
+- Retain the retired legacy rounding defect as diagnostic history; retirement is not an arithmetic repair (launch/DECISIONS_REQUIRED.md, D02).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Distribute and claim rewards using approved finalized-state eligibility and integer allocation. Reconcile rewards, reserves, fees and supply; prevent duplicate claims after failure or restart.
 
@@ -1576,7 +1640,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Economics lead, treasury authority and founder accounting review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Production validator-pool rules, treasury authority and issuance configuration remain unresolved.
+**Current blocker:** Reward division, issuance values and the claim path are approved and built, and repeated claims are in the staking attack family. The treasury record (D02-Q02), claims on the staging hosts, R01 and R06 and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D01-Q01, D01-Q02, D02-Q01, D02-Q02, D03-Q01, D11-Q01, D11-Q02, D11-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1599,6 +1663,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - RF01–RF06 and OF01–OF05 select uDRT fee custody, measured outcomes and zero-charge preacceptance rejection.
 - Twelve ordinary actions and sponsored recovery share reservations and atomic settlement. Local runtime acceptance maps 20 requirements to 69 tests.
 - Engine/browser tests verify charges, released caps, failures, out-of-gas and restart.
+- Fee values are approved: gas price 10 and minimum gas 100,000 make a 1 DRT floor that a basic Send, about 47,600 gas, pays (P01_E05_VALUES_3_2026-09-30, D04-Q01).
+- Every transaction fee is burned at the end of its block (P01_E05_DRT_SUPPLY_2026-10-10; node/docs/architecture/fees-v1.md).
+- The 0.1 to 10 DRT range is a genesis bound, and the node refuses a fee-profile proposal outside it (P01_E05_FEE_RANGE_2026-10-02; node/docs/architecture/production-activation-v1.md, A6 done).
 
 **Evidence**
 
@@ -1632,9 +1699,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve production fee rates, resource bounds, bootstrap funding and remaining burn/distribution authority.
-- Calibrate limits on the frozen full network and qualify every fee outcome and recovery case.
-- Obtain accounting and client acceptance tied to final configuration and artifacts.
+- Confirm the capacity limits in T05, at least 180 basic Sends a block for 30 minutes, which can send a value back for a new approval (P01_E05_VALUES_4_2026-10-02; P01_T06_T05_CAPACITY_RUN_2026-11-10). T05 is scheduled for 23 November 2026 (P01_T06_R03_T05_RESCHEDULE_2026-11-19); no T05 result is in the repository.
+- Run the fee-cap and over-balance types on the staging hosts, at least 3,000 attempts each (attacks.py; P01_T06_SIMULATION_INPUTS_2026-10-14).
+- Reconcile fees against burns in R01 and R06 on the final candidate (reconcile.py; node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Implement the approved ordinary and sponsored-recovery fee contracts. Qualify deterministic metering, funding reservations, accepted failures, out-of-gas, refunds, nonces and atomic fee custody without double charges.
 
@@ -1645,7 +1713,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Runtime/economics leads and founder fee review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Production numeric fee/resource inputs and general burn/distribution policy remain open.
+**Current blocker:** Fee values, the fee burn and the governed range are approved and built (A6). The capacity check of the limits (T05), fee cases on the staging hosts, R06 and acceptance under acceptance_profile remain open.
 
 **Decision and record dependencies:** D04-Q01, D04-Q02, D05-Q01, D05-Q02, D08-Q01, D08-Q02, D08-Q03, D10-Q01, D10-Q02, D10-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1669,6 +1737,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Batch 9 records historical principal exposure and schedules removal/penalty settlement at H+2.
 - Twenty-two new local tests cover old keys, repeated evidence, custody, authorization, conservation and recovery.
 - Revalidated existing bridge evidence and liability tests. Source review locates the coverage gap across engine attribution, bridge facts and application settlement; no fault policy or synthetic penalty was promoted to production.
+- Penalties are approved: a validator's first duplicate vote deducts 5% from all stake bonded to it, removes it for good and moves the DGT to a permanent escrow; light-client attacks are recorded only (P01_E04_PENALTIES_2026-09-30; P01_E05_VALUES_1_2026-09-30).
+- Evidence no longer halts the chain (#262; node/docs/mainnet/e04-requirement-triage.md, gap 1, CONS-002 DONE).
+- Penalties v1 is built, PN-a to PN-d: locked stake is penalized like unlocked stake, there is no lifetime cap and a penalized chain restarts after its incidents are pruned (commit 09c8ce0; node/docs/architecture/penalties-v1.md).
 
 **Evidence**
 
@@ -1693,9 +1764,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve fault types, rates, evidence ages, margins, repeat-fault/reinstatement and reserve rules.
-- Complete cryptographically validated engine evidence coverage and locked-principal handling.
-- Qualify real fault evidence and penalty settlement on the frozen candidate before withdrawal activation.
+- Decide the parameter migration rules (D09-Q05, PARTIALLY_APPROVED in launch/MAINNET_DECISION_REGISTER.json).
+- Run R05's check that a second copy of the validator key at another address cannot reach the network (node/docs/mainnet/launch-rehearsals.md, One validator).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Define and qualify fault detection, evidence validation, jailing, penalties, repeat-fault treatment, reinstatement and penalty custody. Preserve historical liability and supply through key changes and withdrawals.
 
@@ -1706,7 +1777,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Consensus/economics leads and founder evidence review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Existing duplicate-vote fixture coverage is bounded. Full engine evidence attribution, production penalty values, locked liability, activation/migration and end-to-end fault acceptance remain open.
+**Current blocker:** The double-sign rule, the 5% rate and the escrow are approved, and penalties v1 is built. No duplicate vote has been penalized on a network, parameter migration (D09-Q05) is open, and acceptance under acceptance_profile remains.
 
 **Decision and record dependencies:** D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D11-Q01, D11-Q02, D11-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1733,6 +1804,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Recorded the user-approved partial D11-Q03 emergency policy and implemented development freeze/resume control. Production authority membership, quorum, timing and automatic-transition policy remain unset.
 - Recorded explicit approval of six additional D11-Q03 recommendations: three-of-five independent custodians, measured height-based timing, continued mandatory transitions, fresh resume evidence, candidate-specific upgrade clearance and separate full-halt recovery.
 - Implemented the approved emergency policy structure with explicit development inputs. Freeze and resume use distinct three-of-five keys. Resume preserves the upgrade hold; activation needs separate exact-plan clearance.
+- Governance values are approved: quorum 3,340 bps, approval 5,000 bps, veto 3,340 bps, 120,960-block deposit and voting periods and a 34,560-block timelock (D11-Q02, launch/approvals/P01_E05_VALUES_1_2026-09-30.json); governance and root-control size bounds follow (launch/approvals/P01_E05_VALUES_4_2026-10-02.json).
+- Production root controls are required and built: upgrade schema 2 and handover v2 with anchored windows (node/docs/architecture/production-activation-v1.md, A3 and A4; launch/approvals/P01_E05_ROOT_CONTROLS_2026-10-01.json). Five root kits are held by five people, any three acting, and kit replacement is built (launch/approvals/P01_E05_ROOT_KEY_HOLDERS_2026-10-07.json; launch/GENESIS_FRAMEWORK.md section 7).
+- The governance attack family (five types) runs in CI under the refusal rules of launch/approvals/P01_T04_ATTACK_TYPES_2026-11-04.json and P01_T04_LATE_VOTES_2026-11-05.json (node/docs/mainnet/launch-rehearsals.md; .github/workflows/host-install.yml governance-campaign); governance reconciliation closed as E04 gap 12 (node/docs/mainnet/e04-requirement-triage.md).
 
 **Evidence**
 
@@ -1772,9 +1846,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve snapshot timing, vote ownership, validator eligibility, quorum/veto/abstention, deposits, periods and timelocks.
-- Complete configuration restore, deposit conservation, crash-atomic execution and authorized parameter changes.
-- Qualify governance concentration, abuse rejection and recovery on the final economic network.
+- Close the open parts of D11-Q01 and D11-Q03 (launch/MAINNET_DECISION_REGISTER.json).
+- Confirm the four other kit holders and check the custody packets (launch/GENESIS_FRAMEWORK.md section 6, steps 2 to 4).
+- Run the three vote attacks on the staging hosts (launch/approvals/P01_T04_ATTACK_TYPES_2026-11-04.json) and the simulation runs on the final candidate (node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Qualify the full governance proposal, voting, tally, execution and recovery lifecycle. Enforce approved bonded-stake eligibility, common snapshots, thresholds, deposits, timelocks, parameter bounds and emergency authority.
 
@@ -1786,7 +1861,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Governance/economics leads and founder governance review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Custodian identities, keys, epochs, measured numeric limits, production wire acceptance and upgrade authority inputs remain open. Broader governance snapshot, timing and execution decisions remain open.
+**Current blocker:** Governance values, production root controls and kit replacement are approved and built; governance attacks run in CI. D11-Q01 and D11-Q03 stay partially approved, the four other kit holders are unconfirmed, and the vote attacks on the staging hosts and acceptance remain open.
 
 **Decision and record dependencies:** D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D11-Q01, D11-Q02, D11-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1812,6 +1887,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Issuance integration places treasury allocation in explicit custody without granting recipient or sweep authority.
 - Treasury record packet and custody procedures identify required fields and acceptance evidence.
 - Maintained root module now has checked signing and an action/sequence coordinator; production consumers remain absent.
+- Treasury spending is POST MAINNET; Mainnet v1 launches with the current build only (D07-Q01, launch/approvals/P01_E04_POLICY_2026-09-29.json; launch/MAINNET_EXECUTION_PLAN.md).
+- Genesis holds a publicly listed treasury account of the founder's, and tokens leave it only by visible on-chain transfers (launch/approvals/P01_E05_SOLO_LAUNCH_2026-10-03.json).
+- The root kits control the chain, not funds; the treasury keys move out of the kits into the founder's own custody (launch/approvals/P01_E05_ROOT_KEY_HOLDERS_2026-10-07.json).
 
 **Evidence**
 
@@ -1832,9 +1910,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Verify treasury recipients and custodians; approve governance, spending and emergency authorities.
-- Integrate actual treasury authorization and durable action execution.
-- Qualify permitted/rejected spending, replay, failure and recovery with the founder's accounting review (not independent).
+- Record D02-Q02: the treasury reward recipient account and its custody (launch/GENESIS_FRAMEWORK.md section 7; launch/E05_INTAKE.md).
+- Decide where the founder keeps the bucket and treasury keys (launch/GENESIS_FRAMEWORK.md section 7).
+- Qualify treasury receipt, conservation and audit records on the final candidate, as the requirement asks.
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Define and enforce treasury receipt, custody and spending authority. Qualify authorized and rejected actions, conservation, audit records, replay protection and recovery.
 
@@ -1847,7 +1926,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Treasury authority, custodians and founder control review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Treasury recipient/custody record D02-Q02 and governance authority D11-Q03 remain open; custody balances do not authorize spending.
+**Current blocker:** Treasury spending is POST MAINNET (D07-Q01) and the treasury account is the founder's, publicly listed. D02-Q02, the treasury reward recipient and custody record, and where the founder keeps the treasury keys remain open.
 
 **Decision and record dependencies:** D02-Q01, D02-Q02, D05-Q01, D05-Q02, D10-Q01, D10-Q02, D10-Q03, D11-Q01, D11-Q02, D11-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1879,6 +1958,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Implemented a persistent upgrade hold set by freeze. Resume does not clear that hold. No production upgrade activation consumer exists; upgrade execution and hold-release qualification remain open.
 - Inspected actual upgrade paths and confirmed that no binary or state-migration executor exists. Prepared a chain-atomic executor design, freeze/hold guard location and sixteen proposed acceptance cases. No synthetic version-only activation was added.
 - Implemented signed admission, activation and cancellation with a real nonempty emergency-receipt index migration. State and migration writes share the consensus database batch. Actual signatures, query use, replay, failure and restart checks passed.
+- Upgrade schema 2 and handover v2 are built with anchored windows (node/docs/architecture/production-activation-v1.md, A3); the 120,960-block notice applies to both (launch/approvals/P01_E05_UPGRADE_NOTICE_2026-10-01.json).
+- A production node now starts on a later release after a handover (launch/approvals/P01_E05_LATER_RELEASE_START_2026-10-28.json; node/docs/architecture/later-release-start.md).
+- The T8 upgrade drill runs in CI: RC1 to RC2 with the receipt-index migration signed three of five, a pre-activation cancel, a late sentry and a return handover (node/docs/mainnet/launch-rehearsals.md, T8; .github/workflows/host-install.yml upgrade-drill; launch/approvals/P01_T06_UPGRADE_DRILL_2026-10-28.json).
 
 **Evidence**
 
@@ -1943,9 +2025,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve the production storage/compression profile and qualify complete existing state on the frozen Linux release. Prior compressed-SST fixture reads remain scoped evidence.
-- Accept production control schemas, authority membership/thresholds and action priority/cancellation. Preserve exact migration versions and qualify cross-binary authorization, state reopening and execution.
-- Run the complete cross-version migration/rollback matrix with late or missing validators, old RPC nodes, wallet activity and post-upgrade economics; complete the founder's review and the applicable final simulation.
+- Run R04, the production upgrade, on the final candidate on the production hosts (node/docs/mainnet/launch-rehearsals.md; launch/GENESIS_FRAMEWORK.md section 6, step 7).
+- Check missing validators, old RPC nodes and wallet activity across the switch, as the requirement asks.
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Qualify a controlled RC1-to-RC2 upgrade with reviewed state migration and recovery. Test late/missing validators, old RPC nodes, wallet activity, rollback compatibility and the post-upgrade economic lifecycle.
 
@@ -1956,7 +2038,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Release lead, operators and founder migration review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** The first executor works for the root-bound running candidate. Version-preserving migration history, cross-binary installation/reopen/rollback, production authority inputs and full RC1-to-RC2 qualification remain open.
+**Current blocker:** Upgrade schema 2, handover v2, the later-release start and the T8 drill are built and run in CI. No handover has run on a real host, RC2 is a rehearsal variant only, and R04 on the final candidate and acceptance remain open.
 
 **Decision and record dependencies:** D10-Q01, D10-Q02, D10-Q03, D11-Q01, D11-Q02, D11-Q03, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -1988,6 +2070,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Reviewed required proof/snapshot and interface dispositions. Explicit unavailable interfaces remain recorded; native CLI startup does not qualify public RPC or committed-state proofs.
 - The pinned engine, bridge, application, adapter and strict client completed native private-network submission, commitment, receipt, control and restart checks.
 - Added emergency receipt lookup by digest through the process interface. Queries return chain, genesis, height and application hash. Local tests verify index creation, lookup, later maintenance and changed-history refusal.
+- D07-Q01 fixes the client interface as the socket allowlist over the client channel and loopback, with no gRPC (launch/MAINNET_DECISION_REGISTER.json); the SDK and CLI reach nodes over the post-quantum client channel and a local gateway replaces public HTTPS (E04 gap 19, closed; node/docs/architecture/client-channel-v1.md).
+- With two seats the sentry serves the client channel and the status page (launch/approvals/P01_E05_TWO_SEATS_2026-10-11.json); the status page takes at most 2 connections per address (launch/approvals/P01_T04_ATTACK_DECISIONS_2026-11-04.json) and the host firewall leaves public listeners untracked (launch/approvals/P01_E02_FIREWALL_UNTRACKED_PUBLIC_2026-11-11.json).
+- The endpoint and RPC attack family and the flood family run in CI (node/docs/mainnet/launch-rehearsals.md; .github/workflows/host-install.yml endpoint-campaign and flood-campaign).
 
 **Evidence**
 
@@ -2057,9 +2142,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Freeze the permitted RPC/interface and transport boundary under G35.
-- Run full Linux load, outage/reconnect/upgrade and retention checks against approved service targets.
-- Complete independent endpoint/state and receipt inclusion verification.
+- Run the R03 floods against the staging sentry at the production queue bound (launch/approvals/P01_T06_R03_LOAD_MACHINES_RUN_2026-11-10.json).
+- Measure response time and endpoint lag under load, outage, reconnect and upgrade in the simulation runs on the final candidate (node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Qualify stable production RPC service and correct committed-state interfaces under load, interruption, reconnect, restart and upgrade. Verify endpoint trust, receipts and applicable client proofs.
 
@@ -2071,7 +2156,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** RPC/SRE leads and founder client review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Hosted endpoint trust, receipt/state proofs, public transport, production services and load/outage/upgrade targets remain open.
+**Current blocker:** The client channel, per-address bounds and the endpoint and flood attacks are built and run in CI. The R03 floods on the staging hosts have not run (last moved by P01_T06_R03_T05_RESCHEDULE_2026-11-19); load, outage and upgrade checks and acceptance remain open.
 
 **Decision and record dependencies:** D06-Q01, D06-Q02, D10-Q01, D10-Q02, D10-Q03, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2096,6 +2181,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 - Batch 4 retained separate debug and optimized admission measurements without changing timing limits.
 - Performance preparation measured seven components in 35 batches; all 3,500 operations passed correctness checks. Ten result-validator tests passed.
+- Capacity starting values are approved: an admission queue of 2,000 transactions, 10,000,000 bytes and 2,000 signature checks, and an engine mempool of 2,100 transactions (launch/approvals/P01_E05_QUEUE_BOUNDS_2026-10-10.json; P01_E05_CAPACITY_VALUES_2026-10-10.json).
+- The T05 target and method are approved: at least 180 basic Sends a block held for 30 minutes with nothing lost, in rate steps up to 240, on the two 4 GB hosts with a 3 GiB node limit (launch/approvals/P01_T06_T05_CAPACITY_RUN_2026-11-10.json; P01_T06_R03_T05_WITHIN_HETZNER_LIMITS_2026-11-13.json; P01_E05_TWO_SEATS_2026-10-11.json).
+- The stepped load run, its per-step verdict, memory and CPU from the monitor history and the results summary are built (commits 63586ee, 4fadeba, 73d6a4a; launch/approvals/P01_T06_T05_RESOURCE_READING_2026-11-13.json; P01_T06_T05_CAPACITY_RESULTS_PATH_2026-11-17.json).
 
 **Evidence**
 
@@ -2111,9 +2199,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve workload, latency, capacity and recovery thresholds and intended hardware.
-- Measure authenticated wire transport and committed transactions on controlled Linux staging.
-- Capture latency distributions, throughput, queue, CPU, memory, disk/network use and recovery; repeat and obtain acceptance.
+- Run T05 on the staging hosts and publish its summary (staging.t05.capacity, still planned in launch/simulations/dashboard.json).
+- Send any measured value that differs from the approved basis to a new approval (launch/approvals/P01_T06_T05_CAPACITY_RUN_2026-11-10.json).
+- Run R06's load windows, full capacity for 1 hour and half capacity for 6 hours, on the final candidate (node/docs/mainnet/launch-rehearsals.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Measure safe sustained and peak committed transaction capacity, block utilization, propagation, mempool behavior, RPC latency and resource use on the frozen production-equivalent network. Set limits from observed saturation and recovery.
 
@@ -2124,7 +2213,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Performance lead and founder capacity review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Component timings and queue benchmarks do not measure sustained committed network throughput. Production targets remain unset.
+**Current blocker:** Capacity values, the 180-Sends target, the stepped method and its results path are approved and built. T05 has not run: its window moved three times, last to 23 November (P01_T06_R03_T05_RESCHEDULE_2026-11-19), and no T05 result is recorded.
 
 **Decision and record dependencies:** D06-Q01, D06-Q02, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2382,6 +2471,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Preserved pinned build and approval evidence, verified the exact two-amendment approval chain with 24 tests, and prepared bounded shared-host preservation and isolation controls. Internal review does not supply independent acceptance.
 - Completed an internal review of 13 maintained source files. Resolved anchor-test isolation, same-block priority and receipt-query context. No blocking implementation finding remains within this scope.
 - Candidate 15 deadline evidence isolated timing variance and an EACCES result for external SIGSTOP. The policy does not grant unconfined STOP to the helper. This was an internal development probe, not security acceptance.
+- No independent audit or reviewer is available: AI review layers, a 30-day public review with a DGT bounty and the founder's checklist sign-off replace it, and G31 is accepted under that term (launch/approvals/P01_E06_NO_INDEPENDENT_REVIEW_2026-11-13.json, decisions 1 and 3).
+- The pre-freeze review package exists: launch/review/REVIEW_GUIDE.md and the first AI review, launch/review/AI_REVIEW_2026-11-28.md, marked a self-review (commits 992ec61 and 5534eb4).
+- That review covered signing safety, the state gaps, alert delivery and the T4, T5 and T9 tools; of its eight findings, the two medium ones (no alert when the validator loses its sentry; two attack families with no staging runner) are open (launch/review/AI_REVIEW_2026-11-28.md).
 
 **Evidence**
 
@@ -2465,10 +2557,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Publish the review scope, tied to exact candidate hashes, for the 30-day public review and the AI review.
-- Resolve dossier questions, full dependency/provider and effective storage-path review; qualify production root consumers, external artifact verification and custody.
-- Close all P0/absolute blockers and repeat affected checks after candidate changes.
-- Review the post-GO helper cutoff and typed deadline race; reject test methods that widen production signal permissions. Review any corrected candidate under acceptance_profile and repeat affected native tests.
+- AI-review the areas the first review did not cover: the engine fork, PQC libraries and G35 boundary, economics, governance execution, SDK and CLI, release build and genesis (launch/review/AI_REVIEW_2026-11-28.md).
+- Decide findings 1 and 2 (launch/proposals/T06_SENTRY_WATCH_2026-11-28.md for finding 1).
+- Freeze the candidate, fill the guide's open items (commit, digests, dates, bounty terms, labels), run the 30-day public review and fix or answer every finding (launch/review/REVIEW_GUIDE.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Complete the security review, under acceptance_profile (public review, AI review, founder sign-off; no independent audit), of the frozen protocol, cryptography, economic controls, interfaces, keys, dependencies, build/distribution chain and server configuration. Resolve every P0 and absolute launch blocker.
 
@@ -2479,7 +2571,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Founder (accountable release authority); no independent audit: public and AI reviews under acceptance_profile. The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Security acceptance of the frozen candidate under acceptance_profile, production authority/custody, full distribution/provider review and complete production behavior qualification remain open.
+**Current blocker:** The review plan is decided and the pre-freeze guide and first AI self-review exist. The candidate is not frozen; AI reviews of the uncovered areas, findings 1 and 2, the 30-day public review and the founder's sign-off remain open.
 
 **Decision and record dependencies:** D07-Q01, D10-Q01, D10-Q02, D10-Q03, D11-Q01, D11-Q02, D11-Q03, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2512,6 +2604,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Documented the development emergency control contract and prepared a separate full-consensus-halt procedure. Corrected the stale engineering percentage explanation; no measured replacement score is claimed.
 - Documented emergency service configuration, real upgrade executor requirements and current production-input dependencies. Corrected stale maintained root documentation and linked explicit user approvals.
 - Updated maintained emergency and upgrade specifications, source snapshots, current work queue and public custody intake. Recorded test scope and explicit cross-binary version-preservation limits.
+- The readable gate list is generated from LAUNCH_GATES.json by gate_master.py and checked by its test, and superseded records carry dated historical banners (launch/approvals/P01_E05_LAUNCH_RECORDS_2026-10-10.json; node/tools/mainnet-preparation/test_gate_master.py).
+- Runbooks cover halt, fork, restart, upgrade failure, validator recovery, disaster recovery, key compromise, supply mismatch, resource exhaustion and monitoring (node/docs/operations/), and the reproducible release is documented (release/README.md).
+- Clean-environment proof is the CI host-install and staging-network jobs plus the founder's recorded walkthrough; no second interpretation is required (launch/approvals/P01_E06_NO_INDEPENDENT_REVIEW_2026-11-13.json, decision 7).
 
 **Evidence**
 
@@ -2584,9 +2679,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Complete the required artifact set and replace unset commands, thresholds, recovery objectives and named roles with accepted values.
-- Update documents to the final maintained candidate and resolve all contradictory historical statements.
-- Prove the build and install instructions on clean CI runners and record the founder's walkthrough of the final runbooks.
+- Bring the remaining gate records and triage labels up to the code (launch/review/AI_REVIEW_2026-11-28.md, finding 4).
+- Update the documents to the frozen candidate and fill the final values, commands and roles; the founder holds every role (launch/approvals/P01_E06_NO_INDEPENDENT_REVIEW_2026-11-13.json, decision 6).
+- Record the founder's walkthrough of the final runbooks on a clean machine (decision 7).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Complete and freeze the required specifications, build/deployment instructions, operational and recovery runbooks, test reports and release evidence. Verify, on clean CI runners and by the founder on a clean machine, that they can be used without undocumented knowledge.
 
@@ -2597,7 +2693,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Documentation/release leads, founder walkthrough and CI clean-environment runs. The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Final production settings, commands, named roles, complete artifact set and the clean-environment runs and the founder's walkthrough remain open.
+**Current blocker:** The generated gate list, runbooks, release guide and review guide exist. The AI review found 29 gates and four triage labels behind the code (finding 4); final values, documents for the frozen candidate and the founder's walkthrough remain open.
 
 **Decision and record dependencies:** D07-Q01, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2629,6 +2725,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Executed the exact clean-extracted strict Linux CLI natively on Ubuntu/glibc2.39. Help/version and24 outer checks passed under temporary nonroot isolated units, with binary/library hashes and cleanup checked. This proves bounded startup compatibility only.
 - The retained Linux SDK client completed ordinary submission and receipt checks against the actual native engine RPC endpoint, including successful execution after emergency resume.
 - Added and locally checked the process-interface route for emergency receipt queries. Exact digest parsing and consensus query context now have evidence.
+- The SDK and CLI reach nodes over the post-quantum client channel with no TLS, and a local gateway serves browsers (E04 gap 19, closed; node/docs/architecture/client-channel-v1.md); keys use the encrypted keystore v2 (E04 gap 16; node/docs/architecture/keystore-v2.md).
+- The CLI wallet is the launch wallet, released as a Linux x86_64 binary and installable from source with cargo install --locked; the graphical wallet is POST MAINNET (launch/approvals/P01_E06_RELEASE_2026-10-05.json; D07-Q01 in launch/MAINNET_DECISION_REGISTER.json; release/README.md).
+- CI's load, governance and recovery campaigns create wallets and sign and submit through the release CLI (node/docs/mainnet/launch-rehearsals.md, T3 and T4).
 
 **Evidence**
 
@@ -2686,9 +2785,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Publish-ready artifacts must match the accepted source, dependencies and interface contract.
-- Follow the clean-environment instructions on a clean machine (founder walkthrough, recorded, and CI) using the final network and clients.
-- Qualify account onboarding, endpoint trust, receipt/state proofs and documented failure/recovery paths.
+- Publish the CLI and SDK from the frozen release with matching digests (release/README.md).
+- Record the founder's walkthrough of the developer instructions on a clean machine (launch/approvals/P01_E06_NO_INDEPENDENT_REVIEW_2026-11-13.json, decision 7).
+- Check endpoint pinning, receipts and documented failure paths on the final candidate, as the requirement asks.
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Provide functional developer onboarding for the frozen network, SDK, CLI and documented interfaces. Verify clean setup, account/key handling, signing, submission, receipts, failures and network selection.
 
@@ -2699,7 +2799,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** SDK lead and founder developer review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Changed Rust code has local executable evidence. Current Linux and actual-engine qualification must be repeated. Clean-environment onboarding, accepted client distribution, endpoint trust, state/receipt proofs and hosted developer flows remain open.
+**Current blocker:** The SDK and CLI run over the post-quantum client channel, the CLI is the launch wallet and CI drives it end to end. The release is not frozen; the founder's clean-machine walkthrough of the developer instructions and acceptance remain open.
 
 **Decision and record dependencies:** D07-Q01, D10-Q01, D10-Q02, D10-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2730,6 +2830,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Prepared concrete role, control-group, root custody and topology proposals under the existing question IDs. The review validator checks required public evidence and declared separation but cannot appoint operators or accept records.
 - Prepared evidence-bound production input records and verified local installed service behavior. Preserved all missing production fields and human approvals. No operator appointment, custody acceptance or production onboarding was fabricated.
 - Refreshed Hetzner asset evidence and production decision dependencies while preserving operator nominations and missing appointments. Shared asset availability does not establish approved validator placement or independent controllers.
+- Launch runs one validator, the founder's, on two seats: a private validator and a public sentry on the founder's two 4 GB servers; more validators join later by on-chain registration (launch/approvals/P01_E05_SOLO_LAUNCH_2026-10-03.json; P01_E05_TWO_SEATS_2026-10-11.json).
+- Validator set values are approved: 16 active (bounds 4 to 32) and a 100,000 DGT minimum self-bond (D09-Q01, launch/approvals/P01_E05_VALUES_2_2026-09-30.json); the validator key tool is built (E04 gap 17, node/docs/architecture/key-tooling-v1.md).
+- The rehearsal chain dytallix-staging-3 was installed on both production hosts on 11 November 2026 and the validator recovery drill passed there (launch/approvals/P01_T06_STAGING_3_INSTALL_2026-11-11.json; launch/operations/runs/2026-11-11-staging-3-t9.md).
 
 **Evidence**
 
@@ -2780,9 +2883,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Complete the initial operator set, verify control groups and keys, fund approved stake and obtain signed custody/service acceptance.
-- Approve topology, admission thresholds and registry authority.
-- Have named operators execute clean Linux onboarding and recovery against the frozen artifacts.
+- Record D09-Q02 and the validator self-bond amount (launch/MAINNET_DECISION_REGISTER.json; launch/GENESIS_FRAMEWORK.md section 7).
+- Close D12-Q03, open in the register and launch/GENESIS_FRAMEWORK.md section 7 although launch/approvals/P01_E05_HOSTING_2026-10-11.json accepted Hetzner.
+- Wipe and re-provision the hosts for genesis after the staging runs (launch/approvals/P01_E05_SOLO_LAUNCH_2026-10-03.json).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Onboard verified validator operators with accepted roles, custody, funded stake, key proofs and infrastructure. Demonstrate clean deployment, admission, synchronization, participation, rotation, exit and recovery using approved procedures.
 
@@ -2795,7 +2899,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Validator/SRE leads, operators and founder onboarding review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Initial operator membership/control groups, accepted role/custody records, approved topology/admission rules remain incomplete.
+**Current blocker:** The one-validator launch on two hosts, the validator set values and key tooling are approved and built, and staging runs on the production hosts. D09-Q02 (initial operators and custody), the self-bond amount and D12-Q03 remain open.
 
 **Decision and record dependencies:** D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D10-Q01, D10-Q02, D10-Q03, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2834,6 +2938,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Added SLH-DSA emergency authorization and fail-closed helper handling to current development sources. Prior sealed Linux artifacts predate these changes and require rebuild and complete boundary qualification. G35 remains a mandatory launch veto.
 - Rebuilt current application/helper Linux artifacts and completed finite dependency/symbol checks. Extended strict service configuration for the emergency verifier. No complete operating-system, provider, public-interface or custody acceptance is inferred. The pinned stack completed the native lifecycle fixture. Observed process/provider mappings remain bounded evidence with explicit collection gaps.
 - Extended SLH-DSA emergency and upgrade consumers with exact signed bindings, replay checks and atomic migration. Production guards remain enabled. Current source and local evidence are pinned; no final binary acceptance is claimed.
+- E01 source-level engineering is complete: Cargo.lock has no classical asymmetric crate, the Go engine, bridge and root verifier graphs have no prohibited package, and the fork's classical code is deleted (E04 gap 20) (node/docs/mainnet/e01-source-boundary.md).
+- Classical TLS is gone from the client edges: the SDK and CLI use the post-quantum client channel (E04 gap 19, node/docs/mainnet/e04-requirement-triage.md), and alerts leave each host only through curl, so no release binary carries TLS (launch/review/AI_REVIEW_2026-11-28.md).
+- CI enforces the E01 inventory (node/scripts/e01_inventory.py --check, run by .github/workflows/mainnet.yml); the founder accepts G35 evidence with those checks and the veto stays (launch/approvals/P01_E06_NO_INDEPENDENT_REVIEW_2026-11-13.json, decision 3).
 
 **Evidence**
 
@@ -2948,11 +3055,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve the full production algorithm/interface/storage profile and qualify the deployed distribution, OS, interpreter and provider boundary on approved hosts. Resolve the executable verified-helper scratch policy and complete provider evidence outside the emulator.
-- Complete exact role/parameter/standards profiles, source/config/dependency inventories, loaded-library inspection and independently reproducible release hashes. Default compatibility source/builds remain outside the selected strict executable scope.
-- Approve production root-required genesis schemas and manifest semantics. Integrate durable production upgrade/emergency consumers, action priority/cancellation and accepted custody, rotation and recovery.
-- Qualify operational, account, peer, client, receipt-proof, restart and resource requirements against the exact frozen candidate, including approved x86_64 hosts and the hosted wallet.
-- Record the founder's protocol, cryptography, release and operator acceptance (not independent) for every required G35 evidence item, with the E01 checks enforced in CI.
+- Classify the crypto/internal/boring markers and every loaded provider in the compiled production binaries (T01, node/docs/mainnet/e01-source-boundary.md).
+- Freeze the release and qualify the live peer path on separate hosts (E06 and T02, node/docs/mainnet/e01-source-boundary.md).
+- AI-review the PQC libraries and the G35 boundary, which the first AI review did not cover (launch/review/AI_REVIEW_2026-11-28.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** No quantum-vulnerable asymmetric cryptography may establish or protect trust inside the production trust boundary.
 
@@ -2966,7 +3072,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Founder protocol, cryptography, release and operator review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Mandatory veto remains active. Changed Rust paths need Linux rebuild and compiled-artifact inspection. Full OS/provider/distribution, interface/custody, production wire acceptance, independent reproduction and the founder's review remain incomplete.
+**Current blocker:** Mandatory veto remains active. E01 source work is complete and CI checks the inventory. Compiled artifacts and loaded providers (T01), the live peer path (T02), the frozen release and the founder's acceptance remain open.
 
 **Decision and record dependencies:** D06-Q01, D06-Q02, D10-Q01, D10-Q02, D10-Q03, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
