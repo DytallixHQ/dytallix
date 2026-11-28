@@ -1,0 +1,422 @@
+{
+  "schema": "dytallix.state-keyspace.v1",
+  "status": "PROPOSED (layout freeze awaits P01)",
+  "spec": "state-keyspace-v1.md",
+  "rule": "Every key in a node's database matches exactly one family below (the longest literal prefix before the first '{'; a pattern with no '{' is one exact key). A family's tree is committed when the key is in the state tree (STATE_PREFIXES, the individual state keys, or governance:v2: under a governance candidate), else local. node/dytallix-fast-launch/node/src (keyspace_tests) checks both against real chains.",
+  "families": [
+    {
+      "pattern": "acct:account:{address}",
+      "tree": "committed",
+      "contents": "account model v2: the account record (address format, keys, policy)",
+      "owner": "src/ordinary_state.rs"
+    },
+    {
+      "pattern": "acct:balances:{address}",
+      "tree": "committed",
+      "contents": "liquid uDGT and uDRT of an account",
+      "owner": "src/state/mod.rs"
+    },
+    {
+      "pattern": "acct:nonce:{address}",
+      "tree": "committed",
+      "contents": "the account's next nonce",
+      "owner": "src/state/mod.rs"
+    },
+    {
+      "pattern": "evidence:v1:{height:020}:{index:02}",
+      "tree": "committed",
+      "contents": "a committed misbehaviour evidence fact (bincode)",
+      "owner": "src/settlement.rs"
+    },
+    {
+      "pattern": "dms:config:{owner}",
+      "tree": "committed",
+      "contents": "legacy dead-man switch configuration: never written by v1; the ordinary state refuses a database that has one",
+      "owner": "src/settlement.rs"
+    },
+    {
+      "pattern": "emission:event:{height}",
+      "tree": "committed",
+      "contents": "the block's emission event; block H removes H-2",
+      "owner": "src/block_lifecycle.rs"
+    },
+    {
+      "pattern": "emission:pool:{name}",
+      "tree": "committed",
+      "contents": "an emission pool balance",
+      "owner": "src/block_lifecycle.rs"
+    },
+    {
+      "pattern": "emission:last_height",
+      "tree": "committed",
+      "contents": "height of the last emission",
+      "owner": "src/block_lifecycle.rs"
+    },
+    {
+      "pattern": "emission:circulating_supply",
+      "tree": "committed",
+      "contents": "circulating uDRT",
+      "owner": "src/block_lifecycle.rs"
+    },
+    {
+      "pattern": "staking:delegator:{address}",
+      "tree": "committed",
+      "contents": "a delegator's bonds, pending bonds and unbonding entries",
+      "owner": "src/runtime/staking.rs"
+    },
+    {
+      "pattern": "staking:total_stake",
+      "tree": "committed",
+      "contents": "total bonded uDGT",
+      "owner": "src/runtime/staking.rs"
+    },
+    {
+      "pattern": "staking:reward_index",
+      "tree": "committed",
+      "contents": "cumulative reward index",
+      "owner": "src/runtime/staking.rs"
+    },
+    {
+      "pattern": "staking:reward_rate_bps",
+      "tree": "committed",
+      "contents": "reward rate in basis points",
+      "owner": "src/runtime/staking.rs"
+    },
+    {
+      "pattern": "staking:reward_residual",
+      "tree": "committed",
+      "contents": "undistributed reward remainder",
+      "owner": "src/runtime/staking.rs"
+    },
+    {
+      "pattern": "staking:pending_emission",
+      "tree": "committed",
+      "contents": "emission awaiting distribution",
+      "owner": "src/runtime/staking.rs"
+    },
+    {
+      "pattern": "rewards:v2:state",
+      "tree": "committed",
+      "contents": "reward runtime state",
+      "owner": "src/runtime/reward_runtime.rs"
+    },
+    {
+      "pattern": "issuance:v1:state",
+      "tree": "committed",
+      "contents": "issuance timing state and journal window",
+      "owner": "src/runtime/issuance_timing.rs"
+    },
+    {
+      "pattern": "issuance:v1:observation:{epoch:u64be}",
+      "tree": "committed",
+      "contents": "an epoch's issuance observation",
+      "owner": "src/runtime/issuance_timing.rs"
+    },
+    {
+      "pattern": "adaptive:v1:base",
+      "tree": "committed",
+      "contents": "adaptive emission base",
+      "owner": "crates/adaptive-emission"
+    },
+    {
+      "pattern": "adaptive:v1:head",
+      "tree": "committed",
+      "contents": "adaptive emission head",
+      "owner": "crates/adaptive-emission"
+    },
+    {
+      "pattern": "adaptive:v1:event:{epoch:u64be}",
+      "tree": "committed",
+      "contents": "an adaptive emission event",
+      "owner": "crates/adaptive-emission"
+    },
+    {
+      "pattern": "lifecycle:v1:state",
+      "tree": "committed",
+      "contents": "validator lifecycle: set, keys, history window",
+      "owner": "src/runtime/validator_lifecycle.rs"
+    },
+    {
+      "pattern": "penalty:v1:state",
+      "tree": "committed",
+      "contents": "penalty custody state",
+      "owner": "src/runtime/penalty_custody.rs"
+    },
+    {
+      "pattern": "recovery:v2:header",
+      "tree": "committed",
+      "contents": "recovery book header",
+      "owner": "src/recovery_fees.rs"
+    },
+    {
+      "pattern": "recovery:v2:account:{id}",
+      "tree": "committed",
+      "contents": "an account's recovery policy and sequence",
+      "owner": "src/recovery_fees.rs"
+    },
+    {
+      "pattern": "recovery:v2:origin:{id}",
+      "tree": "committed",
+      "contents": "a recovery origin record",
+      "owner": "src/recovery_fees.rs"
+    },
+    {
+      "pattern": "recovery:v2:receipt:{id}",
+      "tree": "committed",
+      "contents": "a sponsored operation's receipt, pruned at its expiry",
+      "owner": "src/recovery_fees.rs"
+    },
+    {
+      "pattern": "recovery:v2:operation:{id}",
+      "tree": "committed",
+      "contents": "a consumed operation",
+      "owner": "src/recovery_fees.rs"
+    },
+    {
+      "pattern": "recovery:v2:expiry:{height}:{id}",
+      "tree": "committed",
+      "contents": "expiry index for receipt pruning",
+      "owner": "src/recovery_fees.rs"
+    },
+    {
+      "pattern": "supply:account_totals",
+      "tree": "committed",
+      "contents": "running liquid uDGT and uDRT totals",
+      "owner": "src/supply.rs"
+    },
+    {
+      "pattern": "supply:dgt_minted",
+      "tree": "committed",
+      "contents": "uDGT issued at genesis",
+      "owner": "src/state/mod.rs"
+    },
+    {
+      "pattern": "supply:drt_burned",
+      "tree": "committed",
+      "contents": "uDRT burned",
+      "owner": "src/supply.rs"
+    },
+    {
+      "pattern": "supply:drt_genesis",
+      "tree": "committed",
+      "contents": "uDRT at genesis",
+      "owner": "src/supply.rs"
+    },
+    {
+      "pattern": "genesis:monetary:v1",
+      "tree": "committed",
+      "contents": "the monetary genesis",
+      "owner": "src/genesis.rs"
+    },
+    {
+      "pattern": "root:authorization:v1",
+      "tree": "committed",
+      "contents": "the root genesis authorization",
+      "owner": "src/root_genesis.rs"
+    },
+    {
+      "pattern": "ordinary:v1:state",
+      "tree": "committed",
+      "contents": "ordinary transaction state (fee profile, reservations, receipts in their window) in one value; no other key under ordinary: is allowed",
+      "owner": "src/ordinary_state.rs"
+    },
+    {
+      "pattern": "consensus:emergency:v1:state",
+      "tree": "committed",
+      "contents": "emergency freeze state",
+      "owner": "src/emergency_freeze.rs"
+    },
+    {
+      "pattern": "consensus:emergency:v1:receipt:{seq}",
+      "tree": "committed",
+      "contents": "an emergency control receipt",
+      "owner": "src/emergency_freeze.rs"
+    },
+    {
+      "pattern": "consensus:emergency:v1:receipt-index",
+      "tree": "committed",
+      "contents": "receipt index state",
+      "owner": "src/upgrade/v2/upgrade.rs"
+    },
+    {
+      "pattern": "consensus:emergency:v1:receipt-by-sha256:{hex}",
+      "tree": "committed",
+      "contents": "receipt by digest",
+      "owner": "src/upgrade/v2/upgrade.rs"
+    },
+    {
+      "pattern": "consensus:upgrade:v1:state",
+      "tree": "committed",
+      "contents": "upgrade v1 state",
+      "owner": "src/upgrade/v1/upgrade.rs"
+    },
+    {
+      "pattern": "consensus:upgrade:v1:receipt:{seq}",
+      "tree": "committed",
+      "contents": "upgrade v1 receipt",
+      "owner": "src/upgrade/v1/upgrade.rs"
+    },
+    {
+      "pattern": "consensus:upgrade:v2:state",
+      "tree": "committed",
+      "contents": "upgrade v2 state",
+      "owner": "src/upgrade/v2/upgrade.rs"
+    },
+    {
+      "pattern": "consensus:upgrade:v2:receipt:{seq}",
+      "tree": "committed",
+      "contents": "upgrade v2 receipt",
+      "owner": "src/upgrade/v2/upgrade.rs"
+    },
+    {
+      "pattern": "consensus:release-handover:v1:state",
+      "tree": "committed",
+      "contents": "release handover state",
+      "owner": "src/release_handover.rs"
+    },
+    {
+      "pattern": "consensus:release-handover:v1:receipt:{seq}",
+      "tree": "committed",
+      "contents": "release handover receipt",
+      "owner": "src/release_handover.rs"
+    },
+    {
+      "pattern": "consensus:release-handover:v1:restart:{seq}",
+      "tree": "committed",
+      "contents": "signed restart authorization record",
+      "owner": "src/release_handover/restart.rs"
+    },
+    {
+      "pattern": "consensus:root-authority:v1",
+      "tree": "committed",
+      "contents": "root authority (kit epoch and keys)",
+      "owner": "src/root_authority.rs"
+    },
+    {
+      "pattern": "consensus:root-authority:receipt:{seq}",
+      "tree": "committed",
+      "contents": "kit replacement receipt",
+      "owner": "src/kit_replacement.rs"
+    },
+    {
+      "pattern": "governance:v2:header",
+      "tree": "committed",
+      "contents": "governance header (next proposal ID); only with a governance candidate",
+      "owner": "src/runtime/governance_store.rs"
+    },
+    {
+      "pattern": "governance:v2:parameters",
+      "tree": "committed",
+      "contents": "governed parameters",
+      "owner": "src/runtime/governance_store.rs"
+    },
+    {
+      "pattern": "governance:v2:proposal:{id}",
+      "tree": "committed",
+      "contents": "a proposal",
+      "owner": "src/runtime/governance_store.rs"
+    },
+    {
+      "pattern": "governance:v2:vote:{id}:{owner}",
+      "tree": "committed",
+      "contents": "a vote",
+      "owner": "src/runtime/governance_store.rs"
+    },
+    {
+      "pattern": "governance:v2:weight:{height}:{owner}",
+      "tree": "committed",
+      "contents": "a voter's snapshot weight",
+      "owner": "src/runtime/governance_store.rs"
+    },
+    {
+      "pattern": "governance:v2:snapshot:{height}",
+      "tree": "committed",
+      "contents": "a weight snapshot header",
+      "owner": "src/runtime/governance_store.rs"
+    },
+    {
+      "pattern": "governance:v2:due:{height}:{id}",
+      "tree": "committed",
+      "contents": "a proposal due at a height",
+      "owner": "src/runtime/governance_store.rs"
+    },
+    {
+      "pattern": "consensus:v1:config",
+      "tree": "committed",
+      "contents": "the consensus configuration (mode)",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "meta:chain_id",
+      "tree": "committed",
+      "contents": "the chain ID",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "execution:v1:withheld_udrt",
+      "tree": "committed",
+      "contents": "fees withheld for the block",
+      "owner": "src/settlement.rs"
+    },
+    {
+      "pattern": "consensus:v1:head",
+      "tree": "local",
+      "contents": "the committed head (height, application hash, state root)",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "consensus:v1:block:{height:016x}",
+      "tree": "local",
+      "contents": "a block record in the retained window",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "consensus:v1:retained",
+      "tree": "local",
+      "contents": "oldest retained block record height",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "consensus:v1:genesis_source",
+      "tree": "local",
+      "contents": "the genesis source bytes",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "consensus:v1:genesis_app_hash",
+      "tree": "local",
+      "contents": "the genesis application hash",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "local:v1:startup-checkpoint",
+      "tree": "local",
+      "contents": "the startup checkpoint",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "merkle:node:{node_key}",
+      "tree": "local",
+      "contents": "a state tree node (the tree itself, not in it)",
+      "owner": "src/state_tree.rs"
+    },
+    {
+      "pattern": "merkle:value:{key_hash}",
+      "tree": "local",
+      "contents": "a state tree leaf value by key hash",
+      "owner": "src/state_tree.rs"
+    },
+    {
+      "pattern": "meta:height",
+      "tree": "local",
+      "contents": "committed height",
+      "owner": "src/consensus_settlement.rs"
+    },
+    {
+      "pattern": "meta:best_hash",
+      "tree": "local",
+      "contents": "committed block hash",
+      "owner": "src/consensus_settlement.rs"
+    }
+  ]
+}

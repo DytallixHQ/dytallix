@@ -1184,6 +1184,7 @@ fn paid_failure_replay_and_resigning_preserve_one_charge_after_restart() {
     assert_eq!(balance(&app, &fixture.active.address()), INITIAL_DRT - 50);
     assert_eq!(balance(&app, &fixture.payer.address()), INITIAL_DRT);
     assert_mirror(&app, &fixture.active, 1);
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
 }
 
 #[test]
@@ -2524,6 +2525,7 @@ fn ordinary_queries_expose_only_committed_profiles_and_receipts_across_restart()
     assert!(app.query_ordinary_receipt(&failure_id).unwrap().is_null());
     assert_eq!(app.query_ordinary_receipt(&id).unwrap(), receipt);
     assert_eq!(app.query_ordinary_profile().unwrap(), committed_profile);
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
 }
 
 fn assert_query_context(
@@ -2831,6 +2833,7 @@ fn expired_receipts_are_pruned_and_free_retention_capacity() {
     drop(app);
     let app = fixture.open(&path);
     assert_eq!(app.info().unwrap().height, 4);
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
 }
 
 /// Native account keys in the pending block's writes.
@@ -4208,6 +4211,7 @@ mod governance {
             GovernedParameters::read(&app.storage).unwrap().approved_operators,
             Some(operators)
         );
+        crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
         drop(app);
         let reopened = f.open(dir.path());
         assert!(lifecycle_state(&reopened)
@@ -4241,6 +4245,7 @@ mod governance {
         // Header, and three proposals (admitted, collecting, finished) each
         // with one due entry.
         assert!(peak <= 7, "retained governance entries peaked at {peak}");
+        crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
         drop(app);
         f.open(dir.path());
     }

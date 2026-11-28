@@ -470,6 +470,7 @@ fn consecutive_key_rotations_remove_old_keys_at_exact_heights_across_restart() {
     assert_eq!(power(&app, 4, &one.public), 0);
     assert_eq!(power(&app, 4, &two.public), 100);
     custody(&app, 200, 0, 0);
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
 }
 
 #[test]

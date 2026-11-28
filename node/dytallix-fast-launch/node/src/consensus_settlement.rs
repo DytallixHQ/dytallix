@@ -8831,3 +8831,7 @@ mod recovery_tests;
 #[cfg(test)]
 #[path = "ordinary_consensus_tests.rs"]
 mod ordinary_tests;
+
+#[cfg(test)]
+#[path = "keyspace_tests.rs"]
+pub(crate) mod keyspace_tests;

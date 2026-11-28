@@ -537,6 +537,8 @@ fn a_snapshot_restores_on_an_empty_node_and_the_chain_continues() {
         commit_next(&mut target, height);
         assert_eq!(target.info().unwrap(), source.info().unwrap());
     }
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&source);
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&target);
 }
 
 /// Rule 4: an offer must match the trusted application hash, format and

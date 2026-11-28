@@ -469,6 +469,7 @@ fn handover_pair_commits_once_and_source_stops_after_acknowledgement_loss() {
         app.query_emergency_receipt(&receipt).unwrap()["status"],
         "committed_receipt_reported"
     );
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
     drop(app);
     assert!(open(&root, &f, &db)
         .err()

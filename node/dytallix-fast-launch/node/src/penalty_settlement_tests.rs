@@ -1027,4 +1027,6 @@ fn penalty_chain_snapshot_restores_and_follows_the_chain() {
         commit_epoch(&mut target, height, vec![]);
         assert_eq!(target.info().unwrap(), source.info().unwrap());
     }
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&source);
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&target);
 }
