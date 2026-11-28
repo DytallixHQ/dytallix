@@ -308,7 +308,7 @@ Governance runs from the first block. Voting weight is bonded stake at the paren
 
 `D-Addr` is the name earlier papers gave to the account address. The account identifier is
 
-$$\mathit{id} = \mathrm{SHA3\text{-}256}\big(\texttt{"DYTALLIX/ACCOUNT-ORIGIN/V1\textbackslash 0"} \,\Vert\, \mathit{net} \,\Vert\, \mathrm{len}_{16}(\mathit{chain}) \,\Vert\, \mathit{chain} \,\Vert\, \mathit{alg} \,\Vert\, \mathrm{len}_{32}(\mathit{pk}) \,\Vert\, \mathit{pk}\big)$$
+$$\mathit{id} = \text{SHA3-256}\big(\texttt{"DYTALLIX/ACCOUNT-ORIGIN/V1\textbackslash 0"} \,\Vert\, \mathit{net} \,\Vert\, \mathrm{len}_{16}(\mathit{chain}) \,\Vert\, \mathit{chain} \,\Vert\, \mathit{alg} \,\Vert\, \mathrm{len}_{32}(\mathit{pk}) \,\Vert\, \mathit{pk}\big)$$
 
 with `net` one byte, `alg` a 16-bit big-endian algorithm code, and lengths big-endian. The address is
 
@@ -396,9 +396,9 @@ Suite identifier: `dytallix-pqcp2p-component-v2/mlkem768/mldsa65/hkdfsha256/aes2
 
 **Key schedule.**
 
-$$\mathit{th} = \mathrm{SHA\text{-}256}(\text{Response} \,\Vert\, \text{Response signature})$$
+$$\mathit{th} = \text{SHA-256}(\text{Response} \,\Vert\, \text{Response signature})$$
 
-$$\mathit{okm} = \mathrm{HKDF\text{-}SHA\text{-}256}\big(\mathit{ikm} = K,\ \mathit{salt} = \mathit{th},\ \mathit{info} = \text{suite} \,\Vert\, \texttt{"/traffic-and-confirmation"},\ L = 128\big)$$
+$$\mathit{okm} = \text{HKDF-SHA-256}\big(\mathit{ikm} = K,\ \mathit{salt} = \mathit{th},\ \mathit{info} = \text{suite} \,\Vert\, \texttt{"/traffic-and-confirmation"},\ L = 128\big)$$
 
 The 128 bytes yield two directional AES-256 keys and two confirmation keys. Confirmation tags are compared in constant time.
 
@@ -509,7 +509,7 @@ A signature is therefore valid on one chain, for one genesis, one account state 
 - **Tree.** A Jellyfish Merkle tree. Keys are hashed with SHA3-256, leaves are SHA3-256 of the value, and the tree version is the block height.
 - **Application hash.**
 
-$$\mathit{app\_hash} = \mathrm{SHA\text{-}256}\big(\texttt{"dytallix-cometbft-app-v1"} \,\Vert\, \mathrm{JSON}(\mathit{state\_root}, \mathit{anchor})\big)$$
+$$\mathit{app\_hash} = \text{SHA-256}\big(\texttt{"dytallix-cometbft-app-v1"} \,\Vert\, \mathrm{JSON}(\mathit{state\_root}, \mathit{anchor})\big)$$
 
 - **Proofs.** Balance and state queries return Merkle proofs against the state root, which clients check.
 - **Value encodings** are mixed across key prefixes: canonical JSON, a compact binary encoding, and big-endian integers. A per-prefix table is an open specification item.
