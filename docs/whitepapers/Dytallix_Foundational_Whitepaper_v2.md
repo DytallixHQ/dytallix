@@ -17,7 +17,7 @@ This foundational paper explains the project's purpose, principles and design co
 - **Key updates in this paper.**
     - **Native execution at genesis.** General-purpose smart contracts are deferred to a later upgrade. Mainnet v1 runs a fixed set of native transactions.
     - **Consensus.** The v1.0 slot-based design is replaced by a post-quantum fork of CometBFT with immediate finality and blocks about every five seconds.
-    - **Root controls and validator growth.** The paper documents the three-of-five root key structure and the path from a founder-operated launch to a validator set of 16, then 32.
+    - **Root controls and validator growth.** The paper documents the three-of-five root key structure and the roadmap to a validator set of 16, then 32.
     - **Token custody.** Genesis allocations are public accounts. The v1.0 description of contract-enforced vesting is withdrawn.
     - **Scope.** This paper now covers the protocol only.
 - **Supersession.** Version 2.0 supersedes and retires the January 2026 v1.0 research drafts, which are archived unchanged in `docs/archive/v1-jan-2026/`.
@@ -240,24 +240,38 @@ Use of a standardized algorithm is distinct from validation of a cryptographic m
 
 ---
 
-## 9. Launch Profile and Progressive Decentralization
+## 9. Roadmap: Progressive Decentralization
 
-Dytallix launches deliberately small and widens in public, verifiable steps. The launch trust model, published in the repository, sets out the full detail.
+Dytallix widens in public, verifiable steps. Each step in the first three phases uses a mechanism that exists in mainnet v1. The launch configuration itself is set out in the launch trust model, published in the repository.
 
-| Area | At launch | Path forward |
-|---|---|---|
-| **Validators** | One validator, operated by the founder, behind one sentry. | Approved operators register on-chain, up to 16 active validators. Governance can raise the limit to 32. |
-| **Root controls** | Five independent key holders. Any three authorize an upgrade, a freeze or a resume. | Seats and kits are replaced by a three-of-five control, public on the chain for about seven days. |
-| **Tokens** | DGT is held in one public account per allocation, under the founder's control, with 100,000 DGT held by the five root key holders. | Sales, grants and team allocations leave their accounts as public on-chain transfers. |
-| **Assurance** | Layered AI-assisted assessment, a 30-day code freeze, and a public review with a bug bounty paid in DGT. | An independent third-party audit is planned. |
+### 9.1 Phase 1: Genesis
 
-Three properties do not depend on the size of the launch:
+- One canonical genesis, built reproducibly from published inputs and authorized by three of five root key holders.
+- Post-quantum signatures, transport and root controls active from the first block.
+- A public review of the frozen release candidate, with a bug bounty paid in DGT.
+- An independent third-party security audit is planned.
 
-- **The cryptography is the same** with one validator as with thirty-two.
-- **Builds and the genesis are reproducible** by anyone.
-- **Every step in the path forward is published** when it happens.
+### 9.2 Phase 2: Validator expansion
 
-Decentralization of the validator set and distribution of DGT proceed together, since voting weight is staked DGT.
+- Approved operators register validators on-chain, each proving possession of its post-quantum consensus key.
+- The active set grows to 16 validators.
+- Governance can raise the limit to 32.
+
+### 9.3 Phase 3: Distribution and governance
+
+- DGT moves from its genesis allocations to participants through public on-chain transfers.
+- As stake distributes, on-chain governance over protocol parameters and the validator registry distributes with it.
+- Root key seats are replaced or handed on by a three-of-five control, public on the chain for about seven days before it takes effect.
+
+### 9.4 Phase 4: Protocol evolution
+
+These require a software upgrade authorized by the root key holders, with public notice. None is part of mainnet v1.
+
+- Validator sets beyond 32.
+- A smart contract runtime.
+- Transfer of upgrade authority from the root key holders to on-chain governance.
+
+What does not change across any phase is the cryptography. The protocol is post-quantum native with one validator or with many.
 
 ---
 
@@ -288,7 +302,6 @@ Base protocol economics are defined in the Tokenomics paper: DRT issuance funds 
 
 - **Implementation risk.** Mitigated by standardized primitives, open-source auditability and reproducible builds. An independent third-party audit is planned and has not yet been performed.
 - **Standards maturity.** The NIST post-quantum standards are recent. Root controls rest on a separate, hash-based family so that no single assumption governs the whole system.
-- **Launch concentration.** The validator set and DGT holdings are concentrated at launch. Section 9 sets out the path by which both widen.
 - **Operational risk.** A minimal launch footprint is mitigated by daily encrypted backups at a second provider and a published recovery process.
 - **Economic risk.** DRT has no supply cap. The Tokenomics paper sets out issuance, burn and their boundary conditions.
 
