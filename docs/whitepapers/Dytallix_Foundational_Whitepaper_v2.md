@@ -1,6 +1,8 @@
 # Dytallix Foundational Whitepaper
 
-**Version 2.0 (draft) · 28 November 2026 · Network: `dytallix-mainnet-1`**
+**Version 2.0 — Mainnet v1 Architecture (draft) · 28 November 2026 · Network: `dytallix-mainnet-1`**
+
+## Abstract
 
 This paper explains why Dytallix exists, what it is at launch, and what a user is trusting. It contains no mathematics. The mechanisms are specified in two companion papers:
 
@@ -9,7 +11,19 @@ This paper explains why Dytallix exists, what it is at launch, and what a user i
 
 All three papers are derived from the protocol specification (`SPECIFICATION.md`) and the launch trust model (`launch/TRUST_MODEL.md`) in the public repository. Where a paper and those sources disagree, the sources are right.
 
-**Status.** Mainnet has not launched. The code has not been independently audited. Version 2.0 replaces the April 2026 papers, which described an earlier design.
+**Status.** Mainnet has not launched. The code has not been independently audited. Version 2.0 replaces the January 2026 v1.0 papers, which described an earlier design.
+
+## Document Status & Changelog (v1.0 → v2.0)
+
+- **Canonical alignment.** Every architectural, mathematical and economic claim is synchronized with the `dytallix-mainnet-1` codebase, `SPECIFICATION.md` and `launch/TRUST_MODEL.md`. Those sources govern where this paper differs from them.
+- **Key updates in this paper.**
+    - **Native execution at genesis.** General-purpose smart contracts are deferred to after v1. Mainnet v1 runs a fixed set of native transactions.
+    - **Consensus.** The v1.0 slot-based design is replaced by a fork of CometBFT with immediate finality and blocks about every five seconds.
+    - **Launch trust model.** The paper now states the launch as it is: one founder-run validator, a validator limit of 16 that governance can raise to 32, and root controls held as five key kits of which any three act.
+    - **Token custody.** Genesis allocations are public accounts held by the founder. The v1.0 description of contract-enforced vesting is withdrawn.
+    - **Products.** The enterprise tooling is QuantumSentinel, QuantumLink and QuantumVault, each described at its actual stage.
+    - **Removed.** Cross-chain bridging and the other mechanisms that v1.0 described and that were never built.
+- **Supersession.** Version 2.0 supersedes and retires the January 2026 v1.0 research drafts, which are archived unchanged in `docs/archive/v1-jan-2026/`.
 
 ---
 

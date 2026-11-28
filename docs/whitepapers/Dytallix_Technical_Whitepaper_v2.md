@@ -1,6 +1,8 @@
 # Dytallix Technical Whitepaper
 
-**Version 2.0 (draft) · 28 November 2026 · Network: `dytallix-mainnet-1`**
+**Version 2.0 — Mainnet v1 Architecture (draft) · 28 November 2026 · Network: `dytallix-mainnet-1`**
+
+## Abstract
 
 This paper specifies the cryptography, identity, networking, consensus and data structures of Dytallix mainnet v1. It is derived from `SPECIFICATION.md`, which cites the source file for every parameter; section references of the form *Spec §n* point there. Where this paper and the specification disagree, the specification is right.
 
@@ -10,6 +12,20 @@ Companion papers:
 - **Tokenomics Whitepaper v2.0**: all economic mechanics. This paper states no supply, issuance or fee formulas.
 
 **Status.** Mainnet has not launched. The code has not been independently audited; a third-party audit is planned and not engaged. Parameters marked *launch value* are approved genesis inputs that bind once the genesis is built and signed.
+
+## Document Status & Changelog (v1.0 → v2.0)
+
+- **Canonical alignment.** Every architectural, mathematical and economic claim is synchronized with the `dytallix-mainnet-1` codebase, `SPECIFICATION.md` and `launch/TRUST_MODEL.md`. Those sources govern where this paper differs from them.
+- **Key updates in this paper.**
+    - **Standards.** Cryptographic definitions follow the final NIST FIPS 203, 204 and 205 texts. The ML-DSA rejection-sampling and verification description is corrected.
+    - **Security estimates.** The classical and quantum Core-SVP figures are corrected; for a given block size the quantum estimate is the lower one.
+    - **Consensus.** VRF sortition with fork choice and checkpoints is replaced by a CometBFT v0.40.0 fork with immediate finality. The timebase is a nominal 5-second block and a 17,280-block epoch.
+    - **Execution.** There is no virtual machine and no precompile set in v1. Transactions are native actions.
+    - **Hashing and addresses.** SHA3-256 and SHA-256 replace BLAKE3. Addresses are Bech32m with the `dytallix` prefix. There is no commit-reveal step for public keys.
+    - **Transport.** The peer handshake is mutually authenticated with static ML-DSA-65 keys, and records use AES-256-GCM.
+    - **Root authority.** The 3-of-5 SLH-DSA-SHAKE-256s control plane and its signed-message format are documented.
+    - **Removed.** Delegated signing, automatic signature revocation, threshold-ECDSA bridging and enclave-based hybrids.
+- **Supersession.** Version 2.0 supersedes and retires the January 2026 v1.0 research drafts, which are archived unchanged in `docs/archive/v1-jan-2026/`.
 
 ---
 
@@ -182,11 +198,11 @@ Where the context string is empty, domain separation is a prefix inside the sign
 
 ### 4.2 ML-KEM-768
 
-**Parameters.** $k = 3$; $\eta_1 = \eta_2 = 2$; compression $(d_u, d_v) = (10, 4)$. Decapsulation failure probability $2^{-164.2}$.
+**Parameters.** $k = 3$; $\eta_1 = \eta_2 = 2$; compression $(d_u, d_v) = (10, 4)$. Decapsulation failure probability $2^{-164.8}$.
 
 **Construction.** An IND-CPA public-key encryption scheme, K-PKE, is built on Module-LWE with secrets and errors drawn from $\mathrm{CBD}_\eta$: each coefficient is the difference of two sums of $\eta$ uniform bits, supported on $[-\eta, \eta]$. A Fujisaki-Okamoto transform with implicit rejection turns it into an IND-CCA2 key-encapsulation mechanism.
 
-**Use.** Ephemeral only. A fresh key pair is generated per handshake and discarded. No long-term KEM key exists anywhere in the system, which gives forward secrecy against later compromise of signing keys.
+**Use.** Ephemeral only. A fresh key pair is generated per handshake and discarded: by the responder in the peer handshake, and by the client in the client channel. No long-term KEM key exists anywhere in the system, which gives forward secrecy against later compromise of signing keys.
 
 ### 4.3 SLH-DSA-SHAKE-256s
 
@@ -208,7 +224,7 @@ For any fixed $b$ the quantum estimate is the smaller of the two.
 
 | Scheme | Problem | $b$ | Classical | Quantum | NIST category |
 |---|---|---|---|---|---|
-| ML-KEM-768 | Module-LWE | 624 | $2^{182}$ | $2^{165}$ | 3 |
+| ML-KEM-768 | Module-LWE | 625 | $2^{182}$ | $2^{165}$ | 3 |
 | ML-DSA-65 | Module-LWE (key recovery) | 624 | $2^{182}$ | $2^{165}$ | 3 |
 | ML-DSA-65 | Module-SIS (forgery) | 638 | $2^{186}$ | $2^{169}$ | 3 |
 | SLH-DSA-SHAKE-256s | hash preimage / collision | n/a | $2^{256}$ / $2^{128}$ | n/a | 5 |
@@ -290,6 +306,7 @@ The penalty takes effect at $H + 2$. Its accounting is specified in the Tokenomi
 | Block size | 1,048,576 bytes |
 | Transaction size | 262,144 bytes |
 | Transactions per block | 1,000 |
+| Ordinary transaction bytes per block | 1,000,000 |
 | Signature verifications per block | 200 |
 | Engine mempool | 2,100 transactions; 16,000,000 bytes |
 | Application admission queue | 2,000 entries; 10,000,000 bytes; 2,000 signature checks |
@@ -343,12 +360,15 @@ Five key kits are held by five people, one each. Kit $N$ holds key $N$ of each r
 
 ```
 "DYTALLIX-ROOT-AUTHORIZATION\0"
-‖ version (u16) ‖ profile ‖ chain ‖ action        (each length-prefixed)
+‖ version (u16)
+‖ len(profile) (u16) ‖ profile
+‖ len(chain)   (u16) ‖ chain
+‖ len(action)  (u16) ‖ action
 ‖ sequence (u64) ‖ not_before (u64) ‖ not_after (u64)
 ‖ SHA-512(artifact)
 ```
 
-The FIPS 205 context string is `DYTALLIX/ROOT/v1/<action>`.
+All integers are big-endian. The FIPS 205 context string is `DYTALLIX/ROOT/v1/<action>`.
 
 **Acceptance.** A control is accepted only if:
 
@@ -377,7 +397,7 @@ Suite identifier: `dytallix-pqcp2p-component-v2/mlkem768/mldsa65/hkdfsha256/aes2
 
 | # | Direction | Message | Content |
 |---|---|---|---|
-| 1 | $I \to R$ | Hello | network, 32-byte nonce, both identity public keys |
+| 1 | $I \to R$ | Hello | network name (length-prefixed), 32-byte nonce, both identity public keys |
 | 2 | $R \to I$ | Offer | ephemeral ML-KEM-768 key $\mathit{ek}$; signature by $R$ over (suite, network, nonce, $I$, $R$, $\mathit{ek}$) |
 | 3 | $I \to R$ | Response | ciphertext $\mathit{ct} = \mathrm{Encaps}(\mathit{ek})$; signature by $I$ over (Offer, Offer signature, $\mathit{ct}$) |
 | 4 | $R \to I$ | ServerFinished | HMAC-SHA-256 key confirmation |
@@ -473,15 +493,18 @@ No action deploys or invokes user-supplied code.
 
 ```
 "DYTALLIX/ACCOUNT-TRANSACTION\0"
-‖ network ‖ chain_id ‖ genesis_digest
-‖ account_id ‖ key_generation ‖ nonce ‖ public_key
-‖ expiry_height ‖ fee_profile_digest ‖ maximum_fee ‖ gas_limit
-‖ memo ‖ actions
+‖ version (u16)
+‖ network (u8) ‖ chain_id ‖ genesis_digest
+‖ account_id ‖ authorization_generation (u64) ‖ spending_nonce (u64) ‖ key
+‖ expiry_height (u64)
+‖ ordinary_fee_contract_version (u16) ‖ fee_profile_version (u64) ‖ fee_profile_digest
+‖ fee_denomination (u8) ‖ maximum_fee (u128) ‖ gas_limit (u64)
+‖ memo ‖ action_count (u16) ‖ actions
 ```
 
 - The encoding is a custom length-prefixed binary format.
 - The signature is pure ML-DSA-65 over these bytes.
-- The outer transport is JSON carrying the signed envelope in base64.
+- The outer transport is JSON carrying the signed envelope in base64. Root controls are decoded from the raw transaction bytes instead.
 
 The fee fields are defined in the Tokenomics paper.
 
@@ -509,7 +532,9 @@ A signature is therefore valid on one chain, for one genesis, one account state 
 - **Tree.** A Jellyfish Merkle tree. Keys are hashed with SHA3-256, leaves are SHA3-256 of the value, and the tree version is the block height.
 - **Application hash.**
 
-$$\mathit{app\_hash} = \text{SHA-256}\big(\texttt{"dytallix-cometbft-app-v1"} \,\Vert\, \mathrm{JSON}(\mathit{state\_root}, \mathit{anchor})\big)$$
+$$\mathit{app\_hash} = \text{SHA-256}\big(\texttt{"dytallix-cometbft-app-v1"} \,\Vert\, \mathrm{JSON}(\mathrm{hex}(\mathit{state\_root}), \mathit{anchor})\big)$$
+
+  At height 0 the domain string is `dytallix-cometbft-genesis-v1` and the hash covers the state root alone.
 
 - **Proofs.** Balance and state queries return Merkle proofs against the state root, which clients check.
 - **Value encodings** are mixed across key prefixes: canonical JSON, a compact binary encoding, and big-endian integers. A per-prefix table is an open specification item.

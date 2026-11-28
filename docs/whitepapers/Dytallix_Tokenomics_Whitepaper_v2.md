@@ -1,6 +1,8 @@
 # Dytallix Tokenomics Whitepaper
 
-**Version 2.0 (draft) · 28 November 2026 · Network: `dytallix-mainnet-1`**
+**Version 2.0 — Mainnet v1 Architecture (draft) · 28 November 2026 · Network: `dytallix-mainnet-1`**
+
+## Abstract
 
 This paper specifies the economics of Dytallix mainnet v1: the two tokens, the genesis distribution and who holds it, fees, issuance, rewards, penalties, governance thresholds and the risks that follow. It is derived from `SPECIFICATION.md` and `launch/TRUST_MODEL.md`; references of the form *Spec §n* point to the specification, which cites the source file for every parameter. Where this paper and those sources disagree, the sources are right.
 
@@ -12,6 +14,20 @@ Companion papers:
 **Status.** Mainnet has not launched and no genesis has been built. Parameters marked *launch value* are approved genesis inputs that bind once the genesis is built and signed. The code has not been independently audited.
 
 *This document is informational. It is not an offer or solicitation to buy or sell any asset, and it is not investment, legal or tax advice.*
+
+## Document Status & Changelog (v1.0 → v2.0)
+
+- **Canonical alignment.** Every architectural, mathematical and economic claim is synchronized with the `dytallix-mainnet-1` codebase, `SPECIFICATION.md` and `launch/TRUST_MODEL.md`. Those sources govern where this paper differs from them.
+- **Key updates in this paper.**
+    - **Integer arithmetic only.** Every formula is stated in deterministic integer arithmetic on base units, matching the implementation.
+    - **Fees.** One governed gas price and a minimum gas amount replace dimensional gas. All fees are burned; none are paid to validators.
+    - **Issuance.** A proportional controller, 1,000 DRT per block falling to 500 as blocks fill, replaces the v1.0 controller that rose with load.
+    - **Rewards.** Per-owner unpaid balances with a single claim; there is no staking index and no validator commission.
+    - **Penalties.** A 5% deduction and permanent removal for a first duplicate vote. There is no downtime penalty.
+    - **Custody.** Genesis buckets are disclosed as founder-held public accounts, with no contract-enforced vesting.
+    - **Governance.** Stake-weighted voting with fixed thresholds, limited to three parameters and the approved-operator list.
+    - **Roadmap separated.** Anything not built in v1 is confined to the final section.
+- **Supersession.** Version 2.0 supersedes and retires the January 2026 v1.0 research drafts, which are archived unchanged in `docs/archive/v1-jan-2026/`.
 
 ---
 
@@ -105,7 +121,7 @@ These follow the launch trust model and are stated without qualification:
 - **The percentages are not enforced by code.** The protocol enforces the total only. The split is an approved input to the genesis build, and anyone can verify it once the genesis is published.
 - **Bucket names describe intent, not constraint.** A "public sale" bucket is an account the founder controls until tokens are transferred out of it. This paper describes no sale.
 
-The genesis builder can apply a native time lock (a cliff followed by linear release) to a genesis balance. Whether any mainnet bucket will carry one is not settled (*Spec §12*).
+The launch record states that there is no vesting at launch. The genesis builder can nevertheless apply a native time lock (a cliff followed by linear release) to a genesis balance, and rehearsal builds have used it for the team bucket. The record and the code have not been reconciled (*Spec §12*).
 
 ### 3.4 What DGT does
 
@@ -240,7 +256,7 @@ Each block's validator amount $V$ is divided among active validators by voting p
 
 $$\left\lfloor \frac{V \times w_j}{W} \right\rfloor$$
 
-to its operator's owner account.
+to its operator's owner account. Floor remainders, and the whole amount if every validator has zero power, go to a validator payout reserve.
 
 ### 6.7 Staking rewards
 
@@ -266,7 +282,7 @@ Bonding, unbonding and claiming are ordinary transactions. An owner bonds DGT to
 
 ### 7.2 Unbonding
 
-An unbond requested at height $h_0$ and time $t_0$ becomes withdrawable when all three hold:
+An unbond requested at height $H$ takes effect at $H + 2$. Let $h_0 = H + 1$ be the last height at which the stake was exposed, and $t_0$ that block's time. The unbond becomes withdrawable when all three hold:
 
 - height $> h_0 + 241{,}920 + 720$
 - time $> t_0 + 1{,}209{,}600\ \mathrm{s} + 3{,}600\ \mathrm{s}$
@@ -368,7 +384,7 @@ The treasury pool receives 30% of all issuance and cannot be spent in v1. At max
 ### 9.7 Open inputs
 
 - The mainnet genesis, with its account addresses, has not been built.
-- Whether any bucket carries a native time lock is undecided.
+- The launch record and the genesis builder disagree on whether time-locked genesis balances exist.
 - Bug bounty amounts are not set.
 
 ### 9.8 No external value claim
