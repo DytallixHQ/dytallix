@@ -84,7 +84,15 @@ RULES = {
     'restart_loop': (1, ROLES),
     'stale_metrics': (2, ROLES),
     'stale_backup': (2, ('sentry',)),
+    # Proposed after the staging double sign (incident 2026-11-10): the
+    # validator with no peer while it runs. With two seats its one peer is
+    # the sentry, so this is the sentry down or cut off after the validator
+    # started. Judged only when the optional threshold isolated_seconds is
+    # set; no host renders it until P01 approves the value and severity.
+    'validator_isolated': (1, ('validator',)),
 }
+# Thresholds a host may leave out; the rule each one gates is then not judged.
+OPTIONAL_THRESHOLDS = ('isolated_seconds',)
 THRESHOLDS = ('halt_seconds', 'missed_blocks', 'missed_blocks_window_seconds', 'disk_free_warning_percent',
               'disk_free_critical_percent', 'rpc_failing_seconds', 'staking_change_percent', 'staking_window_seconds',
               'signature_failures', 'signature_failures_window_seconds', 'restarts', 'restarts_window_seconds',
@@ -123,6 +131,9 @@ def load(config_path):
     thresholds = config.get('thresholds', {})
     for name in THRESHOLDS:
         require(type(thresholds.get(name)) is int and thresholds[name] > 0, f'threshold {name} must be a positive integer')
+    for name in OPTIONAL_THRESHOLDS:
+        require(name not in thresholds or (type(thresholds[name]) is int and thresholds[name] > 0),
+                f'threshold {name} must be a positive integer when set')
     require(thresholds['disk_free_critical_percent'] < thresholds['disk_free_warning_percent'] <= 100,
             'the critical disk level must be below the warning level')
     require(type(config.get('emission_ceiling_udrt_per_block')) is int and config['emission_ceiling_udrt_per_block'] > 0,
@@ -273,6 +284,15 @@ def evaluate(config, state, sample, now):
         missed = window_delta(history, 'missed', sample['missed'], now, t['missed_blocks_window_seconds'])
         if missed is not None:
             results['missed_blocks'] = (missed >= t['missed_blocks'], missed, t['missed_blocks'])
+        # No peer for the isolation time; unread peers leave it as it was.
+        if t.get('isolated_seconds') and sample['peers'] is not None:
+            if sample['peers'] > 0:
+                state['isolated_since'] = None
+            elif state.get('isolated_since') is None:
+                state['isolated_since'] = now
+            since = state.get('isolated_since')
+            alone = 0 if since is None else round(now - since)
+            results['validator_isolated'] = (alone >= t['isolated_seconds'], alone, t['isolated_seconds'])
 
     if sample['disk_free_percent'] is not None:
         free = sample['disk_free_percent']

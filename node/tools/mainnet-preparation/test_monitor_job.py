@@ -59,6 +59,7 @@ class MonitorJob(unittest.TestCase):
                       'invalid': 0, 'missed': 0, 'helper_failures': 0}
         self.invocation = 'a' * 32
         self.free = 50.0
+        self.peers = 2
         self.curl_exit = 0
         self.status = 200
         self.sent, self.sealed, self.uploads, self.upload_exit = [], [], [], 0
@@ -101,7 +102,7 @@ class MonitorJob(unittest.TestCase):
         if engine:
             (self.metrics / 'dytallix-engine.prom').write_text('\n'.join([
                 f'dytallix_engine_consensus_validator_missed_blocks{{validator_address="AB"}} {c["missed"]}',
-                'dytallix_engine_p2p_peers 2', 'dytallix_engine_mempool_size 3',
+                f'dytallix_engine_p2p_peers {self.peers}', 'dytallix_engine_mempool_size 3',
                 f'dytallix_metrics_written_timestamp_seconds{{process="engine"}} {self.now - engine_age:.11e}', '']))
 
     def run_command(self, args, input=None, capture_output=False, text=False):
@@ -267,6 +268,51 @@ class ValidatorTests(MonitorJob):
             self.assertEqual('restart_loop' in summary['firing'], n == 2)
         summary, _ = self.tick(seconds=900)
         self.assertNotIn('restart_loop', summary['firing'])
+
+    def set_isolated_seconds(self, seconds):
+        config = json.loads(self.config.read_text())
+        config['thresholds'] = dict(THRESHOLDS, isolated_seconds=seconds)
+        self.config.write_text(json.dumps(config))
+
+    def test_alone_and_signing_without_the_isolation_rule_raises_no_alert(self):
+        # Incident 2026-11-10: the sentry down, the validator its only peer
+        # gone, still making blocks. Without isolated_seconds nothing on the
+        # validator fires; only the sentry's own rules, at severity 2.
+        self.tick()
+        self.peers = 0
+        for _ in range(10):
+            summary, sent = self.tick()
+            self.assertEqual(summary['firing'], [])
+            self.assertEqual(self.alerts(sent), [])
+
+    def test_the_validator_alone_for_the_isolation_time_pages(self):
+        self.set_isolated_seconds(180)
+        self.tick()
+        self.peers = 0
+        for n in range(4):
+            summary, sent = self.tick()
+            self.assertEqual('validator_isolated' in summary['firing'], n == 3)
+        self.assertEqual(self.alerts(sent), [('validator_isolated', 'firing')])
+        alert = next(s['payload'] for s in sent if s['payload'].get('condition') == 'validator_isolated')
+        self.assertEqual((alert['severity'], alert['threshold'], alert['value']), (1, 180, 180))
+        self.peers = 1
+        summary, sent = self.tick()
+        self.assertEqual(self.alerts(sent), [('validator_isolated', 'resolved')])
+        # One peer back resets the clock; unread peers neither start nor stop it.
+        self.peers = 0
+        for _ in range(2):
+            summary, _ = self.tick()
+        summary, _ = self.tick(engine=False)
+        self.assertNotIn('validator_isolated', summary['firing'])
+        summary, _ = self.tick()
+        self.assertIn('validator_isolated', summary['firing'])
+
+    def test_the_isolation_threshold_is_optional_but_checked(self):
+        self.set_isolated_seconds(0)
+        with self.assertRaisesRegex(monitor.Failed, 'isolated_seconds'):
+            monitor.load(self.config)
+        self.set_isolated_seconds(180)
+        self.assertEqual(monitor.load(self.config)['thresholds']['isolated_seconds'], 180)
 
     def test_stale_or_missing_metrics(self):
         self.tick()
