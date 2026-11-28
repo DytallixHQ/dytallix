@@ -1002,6 +1002,7 @@ fn protected_dms_debit_owner_rejects_beneficiary_charge_and_all_transfer_effects
     assert_eq!(balance(&app, &fixture.secondary.address()), INITIAL_DRT);
     assert_mirror(&app, &fixture.active, 2);
     assert_mirror(&app, &fixture.secondary, 0);
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
 }
 
 #[test]

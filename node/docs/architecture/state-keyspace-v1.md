@@ -12,7 +12,11 @@ commits.
 Every key in a node's RocksDB database belongs to exactly one family of
 [state-keyspace-v1.json](state-keyspace-v1.json), the machine-readable
 inventory. A key's family is the one with the longest literal (the pattern up
-to its first `{`); a pattern without `{` is a single key. Each family is:
+to its first `{`); a pattern without `{` is a single key. The key must also
+have the family's shape: `{n:020}` and `{n:02}` that many decimal digits,
+`{n:016x}` 16 lowercase hex digits, `{n:u64be}` 8 bytes, `{n:dec}` one or
+more decimal digits, `{n}` one or more bytes up to the next literal. Each
+family is:
 
 - **committed**: in the state tree, so its bytes are part of the application
   hash every node agrees on. These are exactly the keys
@@ -25,17 +29,18 @@ to its first `{`); a pattern without `{` is a single key. Each family is:
 
 ## Encoding conventions
 
-- Keys are ASCII: a module prefix, a version segment (`v1:`, `v2:`), then the
-  record's own part. An address is its bech32 text; an ID or a digest is
-  lowercase hex.
+- Keys start with an ASCII module prefix and a version segment (`v1:`,
+  `v2:`), then the record's own part. An address is its bech32 text; an ID,
+  an owner or a digest is lowercase hex. Two families are binary after their
+  prefix: the 8-byte big-endian epochs in `issuance:` and `adaptive:` keys
+  (`{epoch:u64be}`), and the state tree's own node keys (`merkle:`).
 - Heights and sequence numbers in keys are zero-padded so that byte order is
   numeric order: 20 decimal digits (`{height:020}`), or 16 hex digits for block
-  records (`{height:016x}`). Epochs in `issuance:` and `adaptive:` keys are
-  8-byte big-endian (`{epoch:u64be}`). `emission:event:{height}` is unpadded
-  decimal; it is read by exact key only and at most two are held.
-- Values are each module's own versioned encoding (JSON or fixed-int bincode);
-  a value's schema changes only with a new version segment in its key or a
-  versioned field the reader checks.
+  records (`{height:016x}`). `emission:event:{height:dec}` is unpadded decimal;
+  it is read by exact key only and at most two are held, so its order never
+  matters today.
+- Values are each module's own encoding (JSON or fixed-int bincode). The
+  inventory does not describe or check them.
 
 ## Families
 
@@ -49,8 +54,8 @@ appears.
 | `acct:balances:{address}` | committed | liquid uDGT and uDRT of an account | yes |
 | `acct:nonce:{address}` | committed | the account's next nonce | yes |
 | `evidence:v1:{height:020}:{index:02}` | committed | a committed misbehaviour evidence fact (bincode) | no |
-| `dms:config:{owner}` | committed | legacy dead-man switch configuration: never written by v1; the ordinary state refuses a database that has one | no |
-| `emission:event:{height}` | committed | the block's emission event; block H removes H-2 | yes |
+| `dms:config:{owner}` | committed | a dead-man switch configuration (bincode), written by the settlement path; a node with the combined ordinary profile refuses a database that holds one | no |
+| `emission:event:{height:dec}` | committed | the block's emission event; block H removes H-2 | yes |
 | `emission:pool:{name}` | committed | an emission pool balance | yes |
 | `emission:last_height` | committed | height of the last emission | yes |
 | `emission:circulating_supply` | committed | circulating uDRT | yes |
@@ -72,8 +77,8 @@ appears.
 | `recovery:v2:account:{id}` | committed | an account's recovery policy and sequence | yes |
 | `recovery:v2:origin:{id}` | committed | a recovery origin record | yes |
 | `recovery:v2:receipt:{id}` | committed | a sponsored operation's receipt, pruned at its expiry | no |
-| `recovery:v2:operation:{id}` | committed | a consumed operation | no |
-| `recovery:v2:expiry:{height}:{id}` | committed | expiry index for receipt pruning | no |
+| `recovery:v2:operation:{operation}` | committed | a consumed operation | no |
+| `recovery:v2:expiry:{height:020}:{id}` | committed | expiry index for receipt pruning | no |
 | `supply:account_totals` | committed | running liquid uDGT and uDRT totals | yes |
 | `supply:dgt_minted` | committed | uDGT issued at genesis | yes |
 | `supply:drt_burned` | committed | uDRT burned | yes |
@@ -82,25 +87,25 @@ appears.
 | `root:authorization:v1` | committed | the root genesis authorization | no |
 | `ordinary:v1:state` | committed | ordinary transaction state (fee profile, reservations, receipts in their window) in one value; no other key under ordinary: is allowed | yes |
 | `consensus:emergency:v1:state` | committed | emergency freeze state | no |
-| `consensus:emergency:v1:receipt:{seq}` | committed | an emergency control receipt | no |
+| `consensus:emergency:v1:receipt:{sequence:020}` | committed | an emergency control receipt | no |
 | `consensus:emergency:v1:receipt-index` | committed | receipt index state | no |
-| `consensus:emergency:v1:receipt-by-sha256:{hex}` | committed | receipt by digest | no |
+| `consensus:emergency:v1:receipt-by-sha256:{digest}` | committed | receipt by digest | no |
 | `consensus:upgrade:v1:state` | committed | upgrade v1 state | no |
-| `consensus:upgrade:v1:receipt:{seq}` | committed | upgrade v1 receipt | no |
+| `consensus:upgrade:v1:receipt:{sequence:020}` | committed | upgrade v1 receipt | no |
 | `consensus:upgrade:v2:state` | committed | upgrade v2 state | no |
-| `consensus:upgrade:v2:receipt:{seq}` | committed | upgrade v2 receipt | no |
+| `consensus:upgrade:v2:receipt:{sequence:020}` | committed | upgrade v2 receipt | no |
 | `consensus:release-handover:v1:state` | committed | release handover state | no |
-| `consensus:release-handover:v1:receipt:{seq}` | committed | release handover receipt | no |
-| `consensus:release-handover:v1:restart:{seq}` | committed | signed restart authorization record | no |
+| `consensus:release-handover:v1:receipt:{sequence:020}` | committed | release handover receipt | no |
+| `consensus:release-handover:v1:restart:{sequence:020}` | committed | signed restart authorization record | no |
 | `consensus:root-authority:v1` | committed | root authority (kit epoch and keys) | no |
-| `consensus:root-authority:receipt:{seq}` | committed | kit replacement receipt | no |
+| `consensus:root-authority:receipt:{sequence:020}` | committed | kit replacement receipt | no |
 | `governance:v2:header` | committed | governance header (next proposal ID); only with a governance candidate | yes |
 | `governance:v2:parameters` | committed | governed parameters | yes |
-| `governance:v2:proposal:{id}` | committed | a proposal | yes |
-| `governance:v2:vote:{id}:{owner}` | committed | a vote | no |
-| `governance:v2:weight:{height}:{owner}` | committed | a voter's snapshot weight | no |
-| `governance:v2:snapshot:{height}` | committed | a weight snapshot header | no |
-| `governance:v2:due:{height}:{id}` | committed | a proposal due at a height | yes |
+| `governance:v2:proposal:{id:020}` | committed | a proposal | yes |
+| `governance:v2:vote:{id:020}:{owner_hex}` | committed | a vote | no |
+| `governance:v2:weight:{height:020}:{owner_hex}` | committed | a voter's snapshot weight | no |
+| `governance:v2:snapshot:{height:020}` | committed | a weight snapshot header | no |
+| `governance:v2:due:{height:020}:{id:020}` | committed | a proposal due at a height | yes |
 | `consensus:v1:config` | committed | the consensus configuration (mode) | yes |
 | `meta:chain_id` | committed | the chain ID | yes |
 | `execution:v1:withheld_udrt` | committed | fees withheld for the block | yes |
@@ -127,13 +132,17 @@ key under `ordinary:` but `ordinary:v1:state`.
 - every inventory family is unique and classified as `selected` classifies
   its literal;
 - every committed prefix and individual state key has a family;
+- every placeholder's format is known, and the shapes hold their widths;
 - `assert_keyspace` walks a whole database and fails on any key with no
-  family or under the wrong tree. Chains that call it: the snapshot restore
-  (source and restored node), the nine recovery actions, a penalty chain and
-  its restore, consecutive key rotations, governance proposals and the
-  validator registry, and three ordinary chains (receipts, a paid failure, a
-  receipt pruned).
+  family, without its family's shape, or under the wrong tree. Chains that
+  call it: the snapshot restore (source and restored node), the nine recovery
+  actions, a penalty chain and its restore, consecutive key rotations,
+  governance proposals and the validator registry, and four ordinary chains
+  (receipts, a paid failure, a receipt pruned, a protected dead-man switch).
 
-A change that adds, renames or re-encodes a key fails these checks until the
-inventory changes with it, so a layout change is always a reviewed diff of
-this file.
+What the check catches: a key under a new prefix, a key under the wrong tree,
+and a key whose width or format differs from its family's, in every family the
+chains above produce. What it does not: a change to a family no chain test
+produces ("Seen: no", including the release handover family, whose chain test
+needs a signing helper and is ignored in CI), and any change to a value's
+encoding. Those are caught only in review of this file and of the code.

@@ -2,7 +2,7 @@
   "schema": "dytallix.state-keyspace.v1",
   "status": "PROPOSED (layout freeze awaits P01)",
   "spec": "state-keyspace-v1.md",
-  "rule": "Every key in a node's database matches exactly one family below (the longest literal prefix before the first '{'; a pattern with no '{' is one exact key). A family's tree is committed when the key is in the state tree (STATE_PREFIXES, the individual state keys, or governance:v2: under a governance candidate), else local. node/dytallix-fast-launch/node/src (keyspace_tests) checks both against real chains.",
+  "rule": "Every key in a node's database matches exactly one family below: the family with the longest literal prefix (the pattern up to its first '{'); a pattern with no '{' is one exact key. The key must then have the family's shape: literal text exactly, {name:020} 20 decimal digits, {name:02} 2, {name:016x} 16 lowercase hex digits, {name:u64be} 8 bytes, {name:dec} one or more decimal digits, and {name} one or more bytes up to the next literal. A family's tree is committed when the key is in the state tree (STATE_PREFIXES, the individual state keys, or governance:v2: under a governance candidate), else local. node/dytallix-fast-launch/node/src/keyspace_tests.rs checks this against real chains. Value encodings are not checked.",
   "families": [
     {
       "pattern": "acct:account:{address}",
@@ -31,11 +31,11 @@
     {
       "pattern": "dms:config:{owner}",
       "tree": "committed",
-      "contents": "legacy dead-man switch configuration: never written by v1; the ordinary state refuses a database that has one",
+      "contents": "a dead-man switch configuration (bincode), written by the settlement path; a node with the combined ordinary profile refuses a database that holds one",
       "owner": "src/settlement.rs"
     },
     {
-      "pattern": "emission:event:{height}",
+      "pattern": "emission:event:{height:dec}",
       "tree": "committed",
       "contents": "the block's emission event; block H removes H-2",
       "owner": "src/block_lifecycle.rs"
@@ -167,13 +167,13 @@
       "owner": "src/recovery_fees.rs"
     },
     {
-      "pattern": "recovery:v2:operation:{id}",
+      "pattern": "recovery:v2:operation:{operation}",
       "tree": "committed",
       "contents": "a consumed operation",
       "owner": "src/recovery_fees.rs"
     },
     {
-      "pattern": "recovery:v2:expiry:{height}:{id}",
+      "pattern": "recovery:v2:expiry:{height:020}:{id}",
       "tree": "committed",
       "contents": "expiry index for receipt pruning",
       "owner": "src/recovery_fees.rs"
@@ -227,7 +227,7 @@
       "owner": "src/emergency_freeze.rs"
     },
     {
-      "pattern": "consensus:emergency:v1:receipt:{seq}",
+      "pattern": "consensus:emergency:v1:receipt:{sequence:020}",
       "tree": "committed",
       "contents": "an emergency control receipt",
       "owner": "src/emergency_freeze.rs"
@@ -239,7 +239,7 @@
       "owner": "src/upgrade/v2/upgrade.rs"
     },
     {
-      "pattern": "consensus:emergency:v1:receipt-by-sha256:{hex}",
+      "pattern": "consensus:emergency:v1:receipt-by-sha256:{digest}",
       "tree": "committed",
       "contents": "receipt by digest",
       "owner": "src/upgrade/v2/upgrade.rs"
@@ -251,7 +251,7 @@
       "owner": "src/upgrade/v1/upgrade.rs"
     },
     {
-      "pattern": "consensus:upgrade:v1:receipt:{seq}",
+      "pattern": "consensus:upgrade:v1:receipt:{sequence:020}",
       "tree": "committed",
       "contents": "upgrade v1 receipt",
       "owner": "src/upgrade/v1/upgrade.rs"
@@ -263,7 +263,7 @@
       "owner": "src/upgrade/v2/upgrade.rs"
     },
     {
-      "pattern": "consensus:upgrade:v2:receipt:{seq}",
+      "pattern": "consensus:upgrade:v2:receipt:{sequence:020}",
       "tree": "committed",
       "contents": "upgrade v2 receipt",
       "owner": "src/upgrade/v2/upgrade.rs"
@@ -275,13 +275,13 @@
       "owner": "src/release_handover.rs"
     },
     {
-      "pattern": "consensus:release-handover:v1:receipt:{seq}",
+      "pattern": "consensus:release-handover:v1:receipt:{sequence:020}",
       "tree": "committed",
       "contents": "release handover receipt",
       "owner": "src/release_handover.rs"
     },
     {
-      "pattern": "consensus:release-handover:v1:restart:{seq}",
+      "pattern": "consensus:release-handover:v1:restart:{sequence:020}",
       "tree": "committed",
       "contents": "signed restart authorization record",
       "owner": "src/release_handover/restart.rs"
@@ -293,7 +293,7 @@
       "owner": "src/root_authority.rs"
     },
     {
-      "pattern": "consensus:root-authority:receipt:{seq}",
+      "pattern": "consensus:root-authority:receipt:{sequence:020}",
       "tree": "committed",
       "contents": "kit replacement receipt",
       "owner": "src/kit_replacement.rs"
@@ -311,31 +311,31 @@
       "owner": "src/runtime/governance_store.rs"
     },
     {
-      "pattern": "governance:v2:proposal:{id}",
+      "pattern": "governance:v2:proposal:{id:020}",
       "tree": "committed",
       "contents": "a proposal",
       "owner": "src/runtime/governance_store.rs"
     },
     {
-      "pattern": "governance:v2:vote:{id}:{owner}",
+      "pattern": "governance:v2:vote:{id:020}:{owner_hex}",
       "tree": "committed",
       "contents": "a vote",
       "owner": "src/runtime/governance_store.rs"
     },
     {
-      "pattern": "governance:v2:weight:{height}:{owner}",
+      "pattern": "governance:v2:weight:{height:020}:{owner_hex}",
       "tree": "committed",
       "contents": "a voter's snapshot weight",
       "owner": "src/runtime/governance_store.rs"
     },
     {
-      "pattern": "governance:v2:snapshot:{height}",
+      "pattern": "governance:v2:snapshot:{height:020}",
       "tree": "committed",
       "contents": "a weight snapshot header",
       "owner": "src/runtime/governance_store.rs"
     },
     {
-      "pattern": "governance:v2:due:{height}:{id}",
+      "pattern": "governance:v2:due:{height:020}:{id:020}",
       "tree": "committed",
       "contents": "a proposal due at a height",
       "owner": "src/runtime/governance_store.rs"
