@@ -1,83 +1,110 @@
 # Dytallix Foundational Whitepaper
 
-**Version 2.0 (draft) · 28 November 2026 · Network: `dytallix-mainnet-1`**
+**Version 2.0 — Mainnet v1 Architecture (draft) · 28 November 2026 · Network: `dytallix-mainnet-1`**
 
-This paper explains why Dytallix exists, what it is at launch, and what a user is trusting. It contains no mathematics. The mechanisms are specified in two companion papers:
+## Abstract
+
+Dytallix is a Layer 1 blockchain engineered for a world in which cryptographically relevant quantum computers exist. It is post-quantum native: consensus votes, transaction authorization and network handshakes rely on NIST-standardized post-quantum primitives, with no classical elliptic-curve cryptography anywhere in the protocol.
+
+This foundational paper explains the project's purpose, principles and design constraints, and summarizes the mainnet v1 architecture at a systems level. Two companion papers carry the detail:
 
 - **Technical Whitepaper v2.0**: cryptography, networking, consensus and data structures.
-- **Tokenomics Whitepaper v2.0**: the two tokens, fees, issuance, rewards and economic risks.
+- **Tokenomics Whitepaper v2.0**: the two tokens, fees, issuance, rewards and governance thresholds.
 
-All three papers are derived from the protocol specification (`SPECIFICATION.md`) and the launch trust model (`launch/TRUST_MODEL.md`) in the public repository. Where a paper and those sources disagree, the sources are right.
+## Document Status & Changelog (v1.0 → v2.0)
 
-**Status.** Mainnet has not launched. The code has not been independently audited. Version 2.0 replaces the April 2026 papers, which described an earlier design.
-
----
-
-## 1. Summary
-
-Dytallix is a proof-of-stake blockchain in which every public-key operation uses post-quantum cryptography standardized by NIST. There is no classical signature scheme, no classical key exchange and no hybrid fallback anywhere in a release binary.
-
-What that means in practice:
-
-- **Accounts, transactions and validator votes** are signed with ML-DSA-65.
-- **Connections between nodes, and between wallets and nodes,** are protected with ML-KEM-768.
-- **The controls that can upgrade or freeze the chain** are signed with SLH-DSA, and need three of five independent key holders.
-- **Blocks are final when committed.** There are no reorganizations.
-- **Version 1 runs a fixed set of native transactions.** It has no smart contract engine.
-
-What it does not mean:
-
-- It is not decentralized at launch. One validator, run by the founder, produces every block.
-- It is not audited. An outside audit is planned and has not been engaged.
-- It is not a claim that the software is free of defects.
-
-Section 7 sets out the launch trust model in full. We ask readers to weigh it before anything else in this paper.
+- **Canonical alignment.** Every architectural and economic statement is synchronized with the `dytallix-mainnet-1` codebase, `SPECIFICATION.md` and `launch/TRUST_MODEL.md`. Those sources govern where this paper differs from them.
+- **Key updates in this paper.**
+    - **Native execution at genesis.** General-purpose smart contracts are deferred to a later upgrade. Mainnet v1 runs a fixed set of native transactions.
+    - **Consensus.** The v1.0 slot-based design is replaced by a post-quantum fork of CometBFT with immediate finality and blocks about every five seconds.
+    - **Root controls and validator growth.** The paper documents the three-of-five root key structure and the path from a founder-operated launch to a validator set of 16, then 32.
+    - **Token custody.** Genesis allocations are public accounts. The v1.0 description of contract-enforced vesting is withdrawn.
+    - **Scope.** This paper now covers the protocol only.
+- **Supersession.** Version 2.0 supersedes and retires the January 2026 v1.0 research drafts, which are archived unchanged in `docs/archive/v1-jan-2026/`.
 
 ---
 
-## 2. The problem
+## 1. Introduction
 
-### 2.1 Mathematical sovereignty
+The near-term problem is not speculative. Adversaries can capture encrypted traffic today and decrypt it later. Any data whose confidentiality must survive beyond the quantum horizon is already at risk if it is transmitted or stored under classical public-key cryptography.
 
-Bitcoin's founding idea was that ownership could rest on mathematics instead of on an institution. A holder proves ownership with a digital signature, and no bank, court or administrator is needed to honor it. Every public blockchain since has inherited that idea.
+In distributed systems the threat is existential. If an attacker can derive private keys from public keys at scale, they can forge transactions, hijack validator identities and rewrite economic history.
 
-The idea is only as strong as the mathematics. Almost every chain in production rests its signatures on elliptic-curve cryptography, whose security depends on one problem being hard for every computer that will ever exist.
-
-### 2.2 The quantum threat
-
-That assumption has a known expiry condition. A sufficiently large, fault-tolerant quantum computer, usually called a cryptographically relevant quantum computer (CRQC), can solve the problems behind elliptic-curve and RSA cryptography efficiently. No such machine is publicly known to exist today. Nobody can state with confidence when one will.
-
-For a blockchain the consequence is direct. An attacker with a CRQC can derive a private key from a public key, and then sign as the owner. Sovereignty by mathematics becomes sovereignty for whoever owns the machine.
-
-### 2.3 Harvest now, decrypt later
-
-Confidentiality fails earlier than signatures do. Encrypted traffic can be recorded today and stored. If the key exchange that protected it was classical, the recording can be decrypted once a CRQC exists. Data that must stay secret for ten or twenty years is therefore exposed now, by traffic captured now.
-
-### 2.4 Why migration is hard for existing chains
-
-A chain that already holds value under classical keys faces three problems a new chain does not:
-
-- **Published keys stay published.** Any account that has ever signed has revealed its public key permanently.
-- **Every holder must act.** Funds move to a quantum-safe address only when the owner moves them. Lost keys, dormant holders and abandoned accounts cannot migrate.
-- **The transition is itself a risk.** Hybrid periods, new address formats and protocol forks add complexity at the moment security matters most.
+Dytallix is built to remain secure when classical assumptions fail.
 
 ---
 
-## 3. Design principles
+## 2. The Quantum Imperative
 
-### 3.1 The Zero-Legacy Mandate
+### 2.1 The cryptographic deadline
 
-Dytallix starts from one fresh genesis with no classical public-key cryptography to migrate away from.
+Nearly every blockchain in production rests its signatures on elliptic-curve cryptography, and nearly every secure connection rests its key exchange on the same family of problems. A sufficiently large, fault-tolerant quantum computer, a cryptographically relevant quantum computer (CRQC), solves those problems efficiently.
 
-- No account has ever held a classical key.
-- No connection has ever been negotiated with a classical key exchange.
-- No release binary contains classical public-key code. The build pipeline rejects it.
+No such machine is publicly known to exist. The date it arrives is uncertain. What is certain is that the exposure begins before it arrives, in two distinct ways.
 
-Symmetric encryption and hash functions remain in use. They are not broken by the known quantum algorithms in the way public-key schemes are, and the parameters chosen keep a wide margin.
+### 2.2 Harvest now, decrypt later
 
-### 3.2 Standards, not inventions
+Confidentiality fails first. Encrypted traffic can be recorded today and stored indefinitely. If the key exchange that protected it was classical, the recording can be decrypted once a CRQC exists.
 
-Dytallix uses the three post-quantum standards NIST finalized in August 2024, and invents no cryptography of its own:
+The attack requires no capability today beyond storage. Data that must stay secret for ten or twenty years is exposed by traffic captured now.
+
+### 2.3 Trust now, forge later
+
+Integrity fails next, and for a ledger it is the graver failure. A signature made today with a classical key is trusted today. Once a CRQC exists, the private key behind any published classical public key can be recovered, and with it the ability to sign as the original holder.
+
+- **Ownership can be forged.** Whoever recovers an account's key can move its assets.
+- **History can be contested.** A signed record no longer proves who signed it. Contracts, approvals, firmware releases and audit trails that depend on a classical signature lose their evidentiary value.
+- **The exposure is already published.** Every account that has ever signed a transaction on a classical chain has placed its public key on a permanent public ledger. Nothing can withdraw it.
+
+Harvest now, decrypt later threatens what was meant to stay secret. Trust now, forge later threatens what was meant to stay true. A system of record must be built to withstand both.
+
+### 2.4 Why migration is not an answer
+
+A chain that already holds value under classical keys cannot simply upgrade its way out.
+
+- **Every holder must act.** Assets reach a quantum-safe address only when their owner moves them. Lost keys, dormant holders and abandoned accounts cannot migrate.
+- **Published keys stay published.** Migration protects future transactions. It does nothing for keys already exposed.
+- **The transition is the risk.** Hybrid periods, new address formats and contentious forks concentrate complexity at the moment security matters most.
+
+Assets and records issued on a post-quantum native ledger are born secure. They never need a rushed cryptographic migration.
+
+---
+
+## 3. Foundational Principles
+
+These are the non-negotiable principles that constrain every technical and economic decision. They define what Dytallix optimizes for and what it will not trade away.
+
+### 3.1 Philosophical imperative
+
+Satoshi invented Bitcoin as an exit from fiat currency debasement and centralized control: a system ruled by mathematics rather than decree. That promise remains incomplete as financial rails and digital identity are increasingly mediated by centralized checkpoints.
+
+Quantum computing introduces a deeper threat. If the foundational mathematics fail, political debates about regulation and access become irrelevant.
+
+Dytallix exists to answer that threat. We assert that quantum-secure, permissionless transactions are a requirement for preserving human agency in a post-quantum era. If the cryptography breaks, sovereignty and the ability to transact independently vanish.
+
+### 3.2 Zero-Legacy Mandate
+
+Backward compatibility is not neutral. It preserves assumptions that were made under weaker cryptographic threat models.
+
+Dytallix adopts a zero-legacy mandate: the protocol does not accept classical ECDSA-based accounts or hybrid transitions as valid. There is no classical signature scheme, no classical key exchange and no fallback path in any release.
+
+This avoids building permanent dependencies on compromised primitives.
+
+### 3.3 Open-Source Imperative
+
+A post-quantum chain cannot rely on secrecy or on trust in a centralized maintainer. Post-quantum primitives are complex and sensitive to implementation errors. The only credible security posture is public auditability.
+
+Dytallix is open source because:
+
+- **Auditability.** Security claims must be verifiable by independent reviewers.
+- **Forkability.** Any party can reproduce and evolve the system without permission.
+- **Many eyes.** Global inspection is structurally superior to black-box trust.
+
+Releases and the genesis are reproducible. Anyone can rebuild them from source and compare the result byte for byte.
+
+### 3.4 Standards over invention
+
+Dytallix invents no cryptography. It uses the three post-quantum standards NIST finalized in 2024, at the parameter sets those standards define.
 
 | Purpose | Standard | Algorithm |
 |---|---|---|
@@ -85,197 +112,195 @@ Dytallix uses the three post-quantum standards NIST finalized in August 2024, an
 | Key establishment | FIPS 203 | ML-KEM-768 |
 | Root controls | FIPS 205 | SLH-DSA-SHAKE-256s |
 
-The root controls deliberately use a different mathematical family from everyday signatures. If a weakness were found in lattice-based schemes, the keys that can upgrade the chain would not share it.
-
-### 3.3 Less surface at launch
-
-Version 1 has no smart contract engine, no cross-chain bridge, no external price feed and no peer discovery. Each of these is a well-known source of loss on other networks. Leaving them out is a decision to launch something small enough to review.
-
-### 3.4 The open-source imperative
-
-Security claims that cannot be checked are marketing. The node, the SDK, the genesis builder and the launch records are public under the MIT and Apache 2.0 licenses. Releases and the genesis are reproducible: anyone can rebuild them from source and compare the result byte for byte.
-
-### 3.5 Disclosure over reassurance
-
-The launch trust model states plainly who runs the network, who holds its controls and who holds its tokens. This paper repeats those facts without softening them. A reader should be able to decide not to rely on Dytallix on the strength of our own documents.
+The root controls deliberately rest on a different mathematical family from everyday signatures. A weakness discovered in one family does not reach the keys that govern upgrades.
 
 ---
 
-## 4. What Dytallix is at launch
+## 4. Design Goals and Non-Goals
 
-This section summarizes the Technical and Tokenomics papers in plain language.
+### 4.1 Goals
 
-### 4.1 Accounts
+- Post-quantum native security across consensus, networking and transactions.
+- Practical throughput despite kilobyte-class signatures.
+- Economic spam resistance tuned for post-quantum bandwidth costs.
+- Deterministic execution, with every node computing identical results in integer arithmetic.
+- Controlled upgrades when new attacks or standards emerge.
+- Operational simplicity for validators and developers.
 
-An account is identified by an address beginning `dytallix1`. The address is derived from the account's first public key and from the network's identity, so the same key gives a different address on any other network. The address stays the same if the owner later rotates to a new key. Recovery arrangements with guardians are built in.
+### 4.2 Non-goals of mainnet v1
 
-### 4.2 Transactions
+- Compatibility with legacy elliptic-curve wallets or signing systems.
+- A general-purpose smart contract engine at genesis. It is a later upgrade.
+- Cross-chain bridges.
+- Privacy by default at every layer. The baseline is quantum-secure authenticity and transport confidentiality.
 
-Version 1 supports a fixed list of actions: sending tokens, anchoring data, staking and unstaking, claiming rewards, registering and retiring validators, governance proposals and votes, account recovery, and a dead-man's-switch for inheritance-style transfers. No transaction can deploy or run user-written code.
-
-### 4.3 Consensus and finality
-
-Validators take turns proposing blocks and vote on them. A block is final as soon as validators holding more than two thirds of the voting power commit it. Blocks arrive about every five seconds. The engine is a fork of CometBFT, a widely used consensus implementation, with its classical cryptography removed and replaced.
-
-### 4.4 Networking
-
-Nodes connect only to peers whose full public keys and network addresses they have been configured with in advance. Both sides of every connection prove their identity before any data flows. Wallets reach the network through an encrypted channel in which the node proves its identity and the wallet stays anonymous.
-
-### 4.5 Two tokens
-
-- **DGT** is the stake and governance token. One billion exist from genesis. None are ever created or destroyed afterward.
-- **DRT** is the fee and reward token. It is issued every block and every fee paid is destroyed.
-
-The Tokenomics paper gives the detail, including who holds DGT at genesis.
-
-### 4.6 Governance and root controls
-
-Two mechanisms can change the network, and they have different reach:
-
-- **On-chain governance** lets holders of staked DGT vote on a narrow set of parameters and on which operators may run validators.
-- **Root controls** cover everything else: software upgrades, emergency freezes of user transactions, and resuming after a freeze. Five people each hold one key kit, and any three must sign. Upgrades are public on the chain for about seven days before they take effect.
+Keeping the first release small is a security decision. A protocol that can be read in full can be reviewed in full.
 
 ---
 
-## 5. Who this is for
+## 5. Competitive Landscape
 
-Dytallix is aimed at records and value that must remain trustworthy for longer than classical cryptography can be relied on. The examples below describe where the design fits. They are not statements about customers or deployments.
+The market has produced four responses to the quantum threat.
 
-### 5.1 Pharmaceuticals and life sciences
-
-Trial data, batch records and regulatory submissions are retained for decades, and their integrity is the point of keeping them. A timestamped fingerprint of a record, signed with a post-quantum key and anchored on a ledger, lets an inspector confirm years later that the record is unchanged, without the record itself ever leaving the organization.
-
-### 5.2 Critical infrastructure
-
-Control systems in energy, water and transport stay in service for twenty to forty years. Firmware signatures and configuration approvals made today need to remain verifiable for that whole period. A signature scheme expected to weaken within the equipment's life is a planned vulnerability.
-
-### 5.3 Sovereign and long-horizon capital
-
-A sovereign fund, an endowment or a pension plans in generations. For such a holder, the question is not whether an asset's cryptography is safe this year but whether it will be when the asset is next moved. Custody designed around post-quantum keys from the first day removes a forced migration from the future.
-
-### 5.4 Honest limits
-
-At launch Dytallix has one validator and no audit. It is suitable for evaluation, integration work and low-value use. Organizations with the requirements above should treat version 1 as a system to assess, and should read Section 7 before relying on it for anything of consequence.
-
----
-
-## 6. Landscape and regulation
-
-### 6.1 Approaches in the market
-
-We describe categories instead of ranking competitors. Other projects change quickly, and readers should check each one's current documentation.
-
-| Approach | How it works | Trade-off |
+| Approach | How it works | Consequence |
 |---|---|---|
-| **Classical chains with a migration plan** | Keep elliptic-curve signatures now; add post-quantum options later by protocol upgrade. | Largest ecosystems and liquidity. Migration depends on every holder acting, and published keys remain exposed. |
-| **Hybrid schemes** | Require both a classical and a post-quantum signature. | Protects against an undiscovered flaw in the newer scheme. Larger transactions, more code, and two systems to keep correct. |
-| **Hash-based native chains** | Use hash-based signatures from genesis. | Very conservative security assumptions. Some variants require wallets to track signature state, where a mistake can expose a key. |
-| **Standards-based post-quantum native chains** | Use the NIST-standardized schemes from genesis, with no classical path. | No migration and no legacy exposure. Newer standards with a shorter track record, and larger keys and signatures than classical schemes. |
+| **Classical chains with a migration plan** | Keep elliptic-curve signatures now and add post-quantum options by later upgrade. | The largest ecosystems. Every holder must migrate, and keys already published stay exposed. |
+| **Hybrid schemes** | Require a classical and a post-quantum signature together. | Larger transactions and two systems to keep correct. The classical dependency remains in the protocol. |
+| **Hash-based native chains** | Use hash-based signatures from genesis. | Conservative assumptions. Some designs require wallets to track signature state, where an error can expose a key. |
+| **Standards-based post-quantum native chains** | Use the NIST-standardized schemes from genesis, with no classical path. | No migration and no legacy exposure, at the cost of larger keys and signatures. |
 
-Dytallix is in the last category. Its costs are real: a signature is a little over three kilobytes, against well under a hundred bytes for elliptic-curve schemes, which limits how many transactions fit in a block.
-
-### 6.2 Regulatory direction
-
-Governments have set dates. Public guidance from the United States directs agencies and suppliers to move to post-quantum algorithms over the coming decade, with classical public-key algorithms scheduled to be phased out of approved use in the first half of the 2030s. Comparable guidance exists in the European Union, the United Kingdom and elsewhere. Readers should consult the current text of the guidance that applies to them.
-
-Dytallix aligns with that direction by using the standardized algorithms at the parameter sets the standards define.
-
-Two limits apply:
-
-- **Using a standardized algorithm is not the same as a validated module.** Dytallix's cryptographic libraries have not been through FIPS 140 validation, and we make no claim that they have.
-- **Nothing here is legal or compliance advice.** Whether Dytallix satisfies a specific obligation is for the organization and its advisers to determine.
+Dytallix is in the last category, by design. Its advantage is architectural purity: an address format, a transport and a consensus engine built for post-quantum keys from the first block, with nothing retrofitted and nothing to remove later.
 
 ---
 
-## 7. What you are trusting at launch
+## 6. Mainnet v1 at a Glance
 
-This section restates the launch trust model. That document governs if the two differ.
+The Technical and Tokenomics papers specify each of these. This section summarizes them.
 
-| Area | At launch | What it does not protect against |
+### 6.1 Accounts
+
+An address begins `dytallix1` and is derived from the account's first public key and the network's identity. It remains the same when the owner rotates to a new key. Key rotation and guardian-based recovery are native to the account model.
+
+### 6.2 Transactions
+
+Mainnet v1 executes a fixed set of native actions: transferring tokens, anchoring data, staking, claiming rewards, operating validators, governance, account recovery and inheritance-style transfers. Every transaction is authorized by an ML-DSA-65 signature bound to one chain, one account and one sequence number.
+
+### 6.3 Consensus and finality
+
+Validators propose and vote on blocks using a fork of CometBFT in which all classical cryptography has been replaced. A block is final the moment validators holding more than two thirds of voting power commit it. There are no reorganizations. Blocks arrive about every five seconds.
+
+### 6.4 Networking
+
+Nodes connect only to configured peers, and both sides of every connection prove their identity before data flows. Wallets reach the network through an encrypted channel in which the node proves its identity.
+
+### 6.5 Two tokens
+
+- **DGT** is the stake and governance token. One billion exist from genesis. None are created or destroyed afterward.
+- **DRT** is the fee and reward token. It is issued every block, and every fee paid is burned.
+
+Separating the two keeps the cost of using the network independent of the weight of governing it.
+
+### 6.6 Governance and root controls
+
+- **On-chain governance.** Holders of staked DGT vote on a defined set of protocol parameters and on which operators may run validators.
+- **Root controls.** Software upgrades and emergency actions require signatures from three of five independent key holders, and upgrades are public on the chain for about seven days before they take effect.
+
+---
+
+## 7. Business Case and Use Cases
+
+Dytallix is not built for the speculative economy of next quarter. It is built for the durability economy of the next century: industries where data longevity exceeds the timeline to quantum viability.
+
+For these domains, remaining on legacy cryptography is not a risk. It is a guarantee of future failure.
+
+### 7.1 Why this matters economically
+
+- **Hard deadline.** Harvest now, decrypt later creates present-day exposure for long-horizon confidentiality.
+- **Existential integrity risk.** Once classical signatures can be forged, ownership and authorization fail.
+- **Institutional migration risk.** Retrofitting legacy systems under crisis conditions creates operational loss events.
+
+### 7.2 Illustrative use cases
+
+**Pharmaceuticals**
+
+- *Problem.* Drug development cycles span ten to fifteen years, followed by decades of patent and commercial value.
+- *Failure mode.* Records signed or encrypted under classical keys can be captured today and broken later.
+- *Dytallix.* Post-quantum signatures and an immutable ledger give integrity, provenance and priority proofs that hold over long horizons.
+
+**Critical infrastructure: water, power, transport**
+
+- *Problem.* Firmware updates and command channels rely on digital signatures, and equipment stays in service for decades.
+- *Failure mode.* Forged signatures allow command injection, malicious updates and safety failures.
+- *Dytallix.* Authorizations made under ML-DSA remain verifiable for the life of the equipment.
+
+**Sovereign wealth and pension funds**
+
+- *Problem.* Funds operate on thirty to fifty year horizons and hold assets whose integrity must outlast the quantum transition.
+- *Failure mode.* Emergency migrations during a cryptographic crisis cause custody failures and irreversible loss.
+- *Dytallix.* Ownership recorded on a post-quantum native ledger remains cryptographically valid across decades.
+
+---
+
+## 8. Regulatory Positioning
+
+Navigating global regulation is a strategic pillar. Dytallix is designed so that institutional adoption does not require permissioning the base layer. Compliance attaches at custody, issuance and application boundaries, not at the consensus boundary.
+
+### 8.1 Asset roles
+
+- **DGT** is a governance and staking-weight token. It grants voting rights and staking capability and carries no claim on revenue, dividends or ownership of any entity.
+- **DRT** is a consumable resource and operational reward. Its elastic supply and fee burn support its function as the utility that powers network execution and security.
+
+### 8.2 Institutional posture
+
+- **Standards alignment.** Protocol defaults are the NIST-standardized post-quantum primitives of FIPS 203, 204 and 205. Government guidance in the United States and elsewhere directs a transition to these algorithms over the coming decade.
+- **Auditability.** Open-source code, reproducible builds and a public specification that cites its source for every parameter.
+- **Compliance at the edge.** Regulated workflows are implemented at custody and application boundaries, without changing base-layer validation.
+
+Use of a standardized algorithm is distinct from validation of a cryptographic module under FIPS 140, which Dytallix does not claim.
+
+---
+
+## 9. Launch Profile and Progressive Decentralization
+
+Dytallix launches deliberately small and widens in public, verifiable steps. The launch trust model, published in the repository, sets out the full detail.
+
+| Area | At launch | Path forward |
 |---|---|---|
-| **Validators** | One validator, run by the founder, behind one relay server that also serves wallets. | There is no fault tolerance. If the validator stops, the chain pauses until it is restored. The founder alone decides what enters blocks. |
-| **Root controls** | Five people, the founder and four others, each hold one key kit. Any three can act. | Three holders acting together, or coerced together, can upgrade or freeze the chain. The holders are not named publicly. |
-| **Tokens** | The founder holds 99.99% of DGT, in one public account per allocation bucket plus a treasury account. | Every transfer out of a bucket is visible. Nothing prevents the founder from making one. The key holders control the chain, not these accounts. |
-| **Governance** | Voting weight is staked DGT. | Because the founder holds almost all DGT, the founder can decide any vote until tokens are distributed. |
-| **Review** | Layers of AI-assisted assessment, labeled as such, then a 30-day code freeze with a public bug review and a bounty paid in DGT. The founder signs off against a written checklist. | The code has not been independently audited by an outside firm. A third-party audit is planned; no engagement is on record. Review reduces the risk of defects and does not prove their absence. |
-| **Operations** | The founder, on a best-effort basis, with automated alerting and one backup contact. Targets are a block in 99.5% of minutes and a working endpoint in 99.0% of minutes each month. | These are goals. Expect pauses, particularly overnight in the founder's time zone. |
-| **Hosting** | Two cloud servers at one provider, in different countries, with daily encrypted backups at a second provider. | A provider-wide outage or account suspension halts the chain and could lose blocks committed since the last backup. |
+| **Validators** | One validator, operated by the founder, behind one sentry. | Approved operators register on-chain, up to 16 active validators. Governance can raise the limit to 32. |
+| **Root controls** | Five independent key holders. Any three authorize an upgrade, a freeze or a resume. | Seats and kits are replaced by a three-of-five control, public on the chain for about seven days. |
+| **Tokens** | DGT is held in one public account per allocation, under the founder's control, with 100,000 DGT held by the five root key holders. | Sales, grants and team allocations leave their accounts as public on-chain transfers. |
+| **Assurance** | Layered AI-assisted assessment, a 30-day code freeze, and a public review with a bug bounty paid in DGT. | An independent third-party audit is planned. |
 
-What does not depend on the size of the launch:
+Three properties do not depend on the size of the launch:
 
-- The cryptography is the same as it would be with a hundred validators.
-- The builds and the genesis are reproducible by anyone.
-- The network's configuration is published.
+- **The cryptography is the same** with one validator as with thirty-two.
+- **Builds and the genesis are reproducible** by anyone.
+- **Every step in the path forward is published** when it happens.
 
----
-
-## 8. Progressive decentralization
-
-Each step below uses a mechanism that exists in version 1. None has a committed date, and each is published when it happens.
-
-| Step | What changes | Who decides |
-|---|---|---|
-| **More validators** | Approved operators register on-chain, up to 16 active validators. | On-chain governance |
-| **A larger set** | The limit is raised, up to 32. | On-chain governance |
-| **Beyond 32** | Requires a software upgrade. | Root key holders, three of five |
-| **Root key succession** | A lost kit is replaced, or a seat passes to a new holder, with about seven days' public notice. | Root key holders, three of five |
-| **Token distribution** | Sales, grants and team allocations leave their bucket accounts as public transfers. | The founder |
-| **Outside review** | Findings from the public review are fixed or answered on the record. A third-party audit is planned. | The founder |
-
-Decentralization of the validator set and distribution of the token are linked. Until DGT is widely held, on-chain governance remains under the founder's control regardless of how many validators run.
-
-Longer-term work, including a contract engine and the handover of root controls to on-chain governance, is described as research in the companion papers and is not part of version 1.
+Decentralization of the validator set and distribution of DGT proceed together, since voting weight is staked DGT.
 
 ---
 
-## 9. Capital discipline
+## 10. Funding Strategy
 
-Dytallix is self-funded by its founder and has been built without outside investment to date. That shows in the launch profile, and we consider it better to say so than to obscure it:
+Dytallix operates with a disciplined capital strategy that prioritizes sovereign sustainability over speculative dilution.
 
-- Two small cloud servers, sized by measurement.
-- Monitoring on free service tiers.
-- One operator.
-- No outside audit yet funded.
+### 10.1 Self-funding and financial independence
 
-The discipline has a benefit and a cost. The benefit is that no investor timetable has pushed features into the launch that were not ready, which is why version 1 is small. The cost is everything in Section 7.
+Dytallix is currently self-funded through founder contributions. This is intentional:
 
-The public-sale and private-sale allocations described in the Tokenomics paper are held in founder accounts at genesis. This paper is not an offer to sell tokens and describes no sale.
+- **Operational autonomy.** It removes short-term capital pressures and allows prioritizing cryptographic correctness and long-horizon security over rapid expansion.
+- **Runway durability.** Development is funded to reach mainnet maturity without being forced into premature compromises.
 
----
+### 10.2 External capital policy
 
-## 10. The product suite
+Private or venture funding is considered only when operational scaling, market expansion or specific business requirements justify outside capital.
 
-Three products sit alongside the chain. They run off-chain, they are at different stages, and none is required to use the network.
+Capital is treated as an instrument, not a dependency.
 
-| Product | What it does | Status |
-|---|---|---|
-| **QuantumSentinel** | Scans websites, code repositories and files for quantum-vulnerable cryptography, produces an evidence-backed cryptographic bill of materials, and prioritizes what to migrate first. Available as a hosted scan and as an open-source local application. | Alpha |
-| **QuantumLink** | Connects devices through an encrypted mesh, directly where possible and through a relay otherwise, using post-quantum session establishment and verifiable device identity. Traffic never touches the blockchain. | In development; pilots only |
-| **QuantumVault** | Encrypts files on the user's device, protects the file keys with post-quantum key encapsulation, and issues a signed record that lets anyone confirm a file is unchanged. The deployment chooses who holds the keys. | Demo and early access |
+### 10.3 Protocol economics
 
-For developers, the **Dytallix SDK** and the `dytallix` command-line wallet provide key creation, an encrypted keystore, transaction signing and balance checks verified against the chain's state.
-
-QuantumSentinel is the natural first step for most organizations: it shows where classical cryptography is in use before any decision about what to do with it.
+Base protocol economics are defined in the Tokenomics paper: DRT issuance funds network security through validator and staker rewards, and transaction fees are burned.
 
 ---
 
-## 11. Risks
+## 11. Risk and Security Posture
 
-- **Centralization.** One validator and a concentrated token holding. See Section 7.
-- **Unaudited code.** Defects may exist that the reviews to date have not found.
-- **Young standards.** The NIST post-quantum standards were finalized in 2024. They have had years of public analysis, and far fewer than the schemes they replace.
-- **Implementation risk.** A sound algorithm can be implemented unsafely. No claim of side-channel resistance is made.
-- **Operational risk.** A single operator and a single hosting provider.
-- **Economic risk.** DRT has no supply cap, and DGT is concentrated. See the Tokenomics paper.
-- **Regulatory risk.** The treatment of digital assets varies by jurisdiction and changes.
+- **Implementation risk.** Mitigated by standardized primitives, open-source auditability and reproducible builds. An independent third-party audit is planned and has not yet been performed.
+- **Standards maturity.** The NIST post-quantum standards are recent. Root controls rest on a separate, hash-based family so that no single assumption governs the whole system.
+- **Launch concentration.** The validator set and DGT holdings are concentrated at launch. Section 9 sets out the path by which both widen.
+- **Operational risk.** A minimal launch footprint is mitigated by daily encrypted backups at a second provider and a published recovery process.
+- **Economic risk.** DRT has no supply cap. The Tokenomics paper sets out issuance, burn and their boundary conditions.
 
 ---
 
-## 12. Further reading
+## 12. Further Reading
 
-- **Technical Whitepaper v2.0**: every mechanism summarized in Section 4.
+- **Technical Whitepaper v2.0**: every mechanism summarized in Section 6.
 - **Tokenomics Whitepaper v2.0**: supply, fees, issuance, rewards and governance.
 - **`SPECIFICATION.md`**: the protocol specification, with a source reference for every parameter.
 - **`launch/TRUST_MODEL.md`**: the launch trust model.
 
-*This document is informational. It is not an offer or solicitation to buy or sell any asset, and it is not investment, legal or tax advice.*
+## Legal Disclaimer
+
+This document is informational. It is not an offer or solicitation to buy or sell any asset, and it is not investment, legal or tax advice.

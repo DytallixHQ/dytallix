@@ -5,7 +5,8 @@
 | Network | `dytallix-mainnet-1` (network code 1) |
 | Source commit | `8bbfd44` (`DytallixHQ/dytallix`, `main`, 28 November 2026) |
 | Status | DRAFT. Mainnet is NO GO; no mainnet genesis has been built (§12) |
-| Supersedes | Foundational, Technical and Tokenomics whitepapers (April 2026) |
+| Verification | 28 November 2026: every citation in §1–§10 was re-read against the source by two independent passes, and 26 corrections were applied. Items neither pass could confirm are listed in §12 |
+| Supersedes | The v1.0 Foundational, Technical and Tokenomics whitepapers (January 2026), archived in `docs/archive/v1-jan-2026/` |
 
 **Reading rules.**
 
@@ -78,7 +79,7 @@ Residue that carries no runtime path: classical type-name constants (`CB/upstrea
 | Accounts | Account model v2: stable 32-byte account IDs, ML-DSA-65 keys, rotation and recovery | `PT/address.rs`, `PT/recovery.rs` |
 | Peer transport | `pqcp2p` wire version 2: ML-KEM-768 + ML-DSA-65 mutual authentication, AES-256-GCM records | `P2P/establishment.go`, `P2P/connection.go` |
 | Client channel | ML-KEM-768 + endpoint ML-DSA-65 signature, one request per connection | `CC/handshake.rs` |
-| Consensus | CometBFT v0.40.0 fork, ML-DSA-65 votes and proposals | `CB/go.mod:7,13`, `CB/upstream/crypto/mldsa65/key.go` |
+| Consensus | CometBFT v0.40.0 fork, ML-DSA-65 votes and proposals | `CB/go.mod:7,12`, `CB/upstream/crypto/mldsa65/key.go` |
 | ABCI boundary | Unix socket to a Go bridge, JSON lines to the Rust application | `ENG/engine.go:175`, `CB/cmd/dytallix-comet-bridge/main.go:31-32` |
 | Execution | Native transaction state machine (`dytallix-fast-node`) | `NS/consensus_settlement.rs:565-594` |
 | State | RocksDB; Jellyfish Merkle tree over SHA3-256 | `NS/state_tree.rs:4-8,33-39` |
@@ -95,9 +96,9 @@ The ABCI bridge accepts lines up to 12 MiB and allows 120 s per call (`CB/cmd/dy
   - Consequently there is no contract reentrancy surface, no VM escape surface and no precompile set at genesis.
 - **No cross-chain bridge.** (`contracts/README.md`.)
 - **No external oracle.** The emission controller's input is derived from committed blocks (`NS/consensus_settlement.rs:3335-3344`).
-- **No gRPC, WebSocket or TLS listener.** (`ENG/engine.go:163,202`; `V1SPEC` RPC and gRPC rows.)
+- **No gRPC, WebSocket or TLS listener.** The config check refuses a gRPC address and TLS files (`ENG/engine.go:163`); the absence of WebSocket is stated in `V1SPEC` (RPC row) and is not enforced by that check.
 - **No downtime penalty and no jailing.** (§6.5.)
-- **No peer discovery.** PEX and seed nodes are refused by the config check (`ENG/engine.go:163,202`).
+- **No peer discovery.** PEX and seed nodes are refused by the config check (`ENG/engine.go:163`).
 - **No fee market.** Gas price is a governed constant; there are no tips (§8.3).
 - **No treasury spending.** The treasury pool is credited and has no debit path (§8.5).
 
@@ -109,7 +110,7 @@ The ABCI bridge accepts lines up to 12 MiB and allows 120 s per call (`CB/cmd/dy
 
 | Use | Algorithm | Standard | Implementation |
 |---|---|---|---|
-| Transactions, accounts | ML-DSA-65 | FIPS 204 (final) | `fips204` 0.4.6, feature `ml-dsa-65` only (`node/crates/runtime-crypto/Cargo.toml:12-14`, `node/Cargo.lock:570`) |
+| Transactions, accounts | ML-DSA-65 | FIPS 204 (final) | `fips204` 0.4.6, optional dependency with features `default-rng` and `ml-dsa-65`, so no other ML-DSA parameter set is compiled (`node/crates/runtime-crypto/Cargo.toml:12`, `node/Cargo.lock:570`) |
 | Validator votes, proposals | ML-DSA-65 | FIPS 204 (final) | `cloudflare/circl` v1.6.3 (`CB/go.mod:6`, `CB/upstream/crypto/mldsa65/key.go:126`) |
 | Peer and endpoint identity | ML-DSA-65 | FIPS 204 (final) | circl (Go, `P2P/establishment.go:259`); `fips204` (Rust, `CC/handshake.rs:360`) |
 | Peer transport key exchange | ML-KEM-768 | FIPS 203 (final) | Go standard library `crypto/mlkem` (`P2P/establishment.go:7-11,125`) |
@@ -119,12 +120,12 @@ The ABCI bridge accepts lines up to 12 MiB and allows 120 s per call (`CB/cmd/dy
 | Key derivation | HKDF-SHA-256 | RFC 5869 | `hkdf` 0.12.4; Go `crypto/hkdf` (`CC/handshake.rs:141-151`, `P2P/establishment.go:273-274`) |
 | State tree, tx ID, account ID | SHA3-256 | FIPS 202 | `sha3` 0.10.8 (`NS/state_tree.rs:21`, `PT/address.rs:94`) |
 | App hash, engine hashes, transcripts | SHA-256 | FIPS 180-4 | `sha2` 0.10.9; `CB/upstream/crypto/tmhash/hash.go:4-20` |
-| Root artifact digest | SHA-512 | FIPS 180-4 | `RA/authorization.go:9` |
+| Root artifact digest | SHA-512 | FIPS 180-4 | `RA/authorization.go:69` |
 | Root kit seal key | SHAKE256 | FIPS 202 | `RA/seal.go:120`, `RA/kit.go:47-48` |
 
-**No Round-3 primitive is reachable from the node.** The verifier enum has one variant, `MlDsa65` (`RC/pqc_verify.rs:16-19`), and network 1 rejects any other algorithm (`RC/ordinary.rs:88`).
+**No Round-3 primitive is reachable from the node.** The verifier enum has one variant, `MlDsa65` (`RC/pqc_verify.rs:16-19`), and network 1 rejects any other algorithm (`RC/ordinary.rs:88,109`). Residue with no verifier behind it: the wire tables still name `mldsa87` (`PT/ordinary.rs:28`) and a `LegacyDilithium5` code `0x8001` (`PT/address.rs:40,47`).
 
-**BLAKE3 is not a consensus primitive in v1.** It is linked, but its only node uses are legacy address and hash helpers with no callers (`NS/addr.rs:20,44`, `NS/util/hash.rs:3`). The April papers' BLAKE3 addresses and hashes are superseded by SHA3-256.
+**BLAKE3 is not a consensus primitive in v1.** It is linked, but its only node uses are legacy address and hash helpers with no callers (`NS/addr.rs:20,44`, `NS/util/hash.rs:3`). The v1.0 papers' BLAKE3 addresses and hashes are superseded by SHA3-256.
 
 ### 3.2 Byte sizes
 
@@ -200,13 +201,13 @@ Where the FIPS context is empty, domain separation is carried in the signed mess
 - q ≡ 1 (mod 256) but q ≢ 1 (mod 512), so Z_q has a primitive 256th root of unity (ζ = 17) and no 512th root.
 - X^256 + 1 therefore splits into 128 irreducible **degree-2** factors. The NTT yields 128 degree-1 residues, and multiplication is 128 base-case products of linear polynomials.
 
-**Parameters.** k = 3; η1 = η2 = 2; (d_u, d_v) = (10, 4). Decapsulation failure probability 2^−164.2 (FIPS 203, Table 1).
+**Parameters.** k = 3; η1 = η2 = 2; (d_u, d_v) = (10, 4). Decapsulation failure probability 2^−164.8 (FIPS 203).
 
 **Distributions.** Secret and error coefficients are sampled from a **centered binomial distribution** CBD_η: the difference of two sums of η uniform bits, with support [−η, η].
 
 **Hardness.** IND-CPA security of the underlying K-PKE reduces to Module-LWE. ML-KEM applies a Fujisaki-Okamoto transform with implicit rejection for IND-CCA2.
 
-**Use.** Ephemeral only. The responder generates a fresh key per handshake; no static KEM key exists (§5.1).
+**Use.** Ephemeral only; no static KEM key exists. In the peer handshake the responder generates the key and the initiator encapsulates (§5.1). In the client channel the client generates the key and the endpoint encapsulates (§5.4).
 
 ### 3.5 SLH-DSA-SHAKE-256s (FIPS 205)
 
@@ -222,7 +223,7 @@ Estimates are Core-SVP costs for the best known lattice attack at BKZ block size
 
 | Scheme | Problem | β | Classical, 2^{0.292β} | Quantum, 2^{0.265β} | NIST category |
 |---|---|---|---|---|---|
-| ML-KEM-768 | Module-LWE | 624 | 2^182 | 2^165 | 3 |
+| ML-KEM-768 | Module-LWE | 625 | 2^182 | 2^165 | 3 |
 | ML-DSA-65 | Module-LWE (key recovery) | 624 | 2^182 | 2^165 | 3 |
 | ML-DSA-65 | Module-SIS (forgery) | 638 | 2^186 | 2^169 | 3 |
 | SLH-DSA-SHAKE-256s | hash preimage / collision | n/a | 2^256 / 2^128 | n/a | 5 |
@@ -239,7 +240,7 @@ Estimates are Core-SVP costs for the best known lattice attack at BKZ block size
 
 ### 4.1 Address derivation
 
-The code has no type named `D-Addr`; that is the legacy papers' term for the account address specified here.
+The node has no type named `D-Addr`; that is the legacy papers' term for the account address specified here. (The SDK keeps a legacy `DAddr` type, §10.1.)
 
 ```
 account_id = SHA3-256( "DYTALLIX/ACCOUNT-ORIGIN/V1\0"
@@ -293,7 +294,10 @@ The Go envelope defines three action strings; freeze and resume share the `emerg
 
 ```
 "DYTALLIX-ROOT-AUTHORIZATION\0"
-‖ version (u16) ‖ profile ‖ chain ‖ action          (each length-prefixed)
+‖ version (u16 BE)
+‖ len(profile) (u16 BE) ‖ profile
+‖ len(chain)   (u16 BE) ‖ chain
+‖ len(action)  (u16 BE) ‖ action
 ‖ sequence (u64 BE) ‖ not_before (u64 BE) ‖ not_after (u64 BE)
 ‖ SHA-512(artifact)
 ```
@@ -309,7 +313,11 @@ FIPS 205 context string: `DYTALLIX/ROOT/v1/<action>`.
 
 **Verification boundary.** The Rust node does not verify SLH-DSA in-process. It calls a helper process pinned by SHA-256 digest, which verifies one signature per call (`NS/emergency_verifier.rs:1,14,174`; `RA/verification_wire.go:51-65`). Threshold counting is done in Rust.
 
-**Notice periods.** Upgrades, handovers and kit replacements take effect after `min_notice_blocks` = 120,960 blocks (`NS/upgrade/v2/upgrade.rs:707-712`; `E05:2013,2153`). This is seven days at the nominal 5-second block (§6.2) and is counted in blocks only.
+**Notice periods.** Each takes effect only after a notice of 120,960 blocks, seven days at the nominal 5-second block (§6.2), counted in blocks only.
+
+- Upgrades: the upgrade policy's `min_notice_blocks` (`NS/upgrade/v2/upgrade.rs:709-715`; `E05:2013`).
+- Handovers: the handover policy's `min_notice_blocks` (`NS/release_handover.rs:868`; `E05:2153`).
+- Kit replacements: the handover policy's value; they have no parameter of their own (`NS/kit_replacement.rs:149`).
 
 **Kit replacement.** Signed by three current upgrade keys together with possession proofs from the new keys (`NS/kit_replacement.rs:385-425`); effective after the notice period (`NS/kit_replacement.rs:448-451`). It covers the upgrade, freeze and resume roles (`RA/control.go:96`); genesis keys are single-use.
 
@@ -325,7 +333,7 @@ Suite: `dytallix-pqcp2p-component-v2/mlkem768/mldsa65/hkdfsha256/aes256gcm` (`P2
 
 | # | Direction | Message | Content |
 |---|---|---|---|
-| 1 | I → R | Hello | network, 32-byte nonce, both full ML-DSA-65 public keys, in clear (`P2P/connection.go:263-272`) |
+| 1 | I → R | Hello | 1-byte network length, network (1 to 64 bytes), 32-byte nonce, both full ML-DSA-65 public keys, in clear (`P2P/connection.go:263-272`; `P2P/establishment.go:101`) |
 | 2 | R → I | Offer | ephemeral ML-KEM-768 key `kemPK`; signature over `encode(Suite, network, nonce, I, R, kemPK)`, context `Suite/responder-offer` (`P2P/establishment.go:125-130,244-246`) |
 | 3 | I → R | Response | ciphertext `ct` = Encaps(`kemPK`); signature over `encode(offerMsg, offerSig, ct)`, context `Suite/initiator-response` (`P2P/establishment.go:155-158,247-249`) |
 | 4 | R → I | ServerFinished | HMAC-SHA-256 key confirmation (`P2P/establishment.go:285-290`) |
@@ -352,7 +360,7 @@ okm        = HKDF-SHA-256( ikm = shared_secret, salt = transcript,
 okm        → two directional AES-256 keys, two confirmation keys
 ```
 
-Confirmation tags are compared in constant time (`P2P/connection.go:205,221`).
+Confirmation tags are compared in constant time (`P2P/establishment.go:205,221`).
 
 **Properties not provided.** Identity hiding: both public keys travel in clear in the Hello.
 
@@ -379,7 +387,8 @@ The network is closed. There is no peer discovery and **no peer scoring**; a mis
 | Send / receive rate | 5,120,000 B/s each | approved | `E05:3058,3076` |
 | Dial timeout / maximum redial | 3 s / 60 s | approved | `E05:3148,3166` |
 | Peer key ≠ validator key | enforced | code | `ENG/engine.go:519` |
-| Forbidden features | PEX, seeds, libp2p, remote signer, gRPC, pprof, Prometheus, TLS | code | `ENG/engine.go:163,202` |
+| Forbidden features | PEX, seeds, libp2p, remote signer, gRPC, pprof, Prometheus, TLS | code | `ENG/engine.go:163` |
+| Also refused | unconditional and private peer lists; peer counts above the maximum | code | `ENG/engine.go:202` |
 
 Sentries and endpoints run a signer that refuses every signature (`ENG/production_binding.go:151-173`).
 
@@ -397,7 +406,7 @@ Suite: `dytallix-client-channel-v1/mlkem768/mldsa65/hkdfsha256/aes256gcm` (`CC/h
 
 ### 5.5 Unauthenticated surface
 
-One plain-HTTP status page on the sentry reports chain ID, height and block time, and returns 503 when the newest block is older than 60 seconds (`node/consensus/pqc-http-adapter/src/status.rs:1-10`). Nothing the chain trusts depends on it.
+One plain-HTTP status page on the sentry reports chain ID, height and block time, and returns 503 when the newest block is older than a configured age. The code bounds that age to 1 to 3,600 seconds (`node/consensus/pqc-http-adapter/src/status.rs:36`); the approved launch value is 60 seconds (`E05:3742`). Nothing the chain trusts depends on it.
 
 ### 5.6 Launch topology
 
@@ -409,7 +418,7 @@ One validator, pinned only to one sentry. The sentry carries the client channel 
 
 ### 6.1 Engine
 
-- A fork of CometBFT v0.40.0, vendored at `CB/upstream` (`CB/go.mod:7,13`; `CB/UPSTREAM.json:3`). The Tendermint state machine is upstream's; this specification has not diffed it (§12).
+- A fork of CometBFT v0.40.0, vendored at `CB/upstream` (`CB/go.mod:7,12`; `CB/UPSTREAM.json:3`). The Tendermint state machine is upstream's; this specification has not diffed it (§12).
 - Votes and proposals are signed with ML-DSA-65, deterministic, empty context (`CB/upstream/crypto/mldsa65/key.go:124-126,190`).
 - The signer is a local file signer; the remote signer is removed.
 - The genesis must list only `ml_dsa_65` keys (`ENG/engine.go:391-398`).
@@ -438,9 +447,9 @@ Approved launch values; the host-config generator copies them (`CB/cmd/dytallix-
 | Window | Blocks | At T = 5 s | Source |
 |---|---|---|---|
 | Issuance epoch | 17,280 | 86,400 s = 1 day | `E05:2242` |
-| Root control validity window (max) | 34,560 | 2 days | `E05:2031,2049` |
+| Root control validity window (max) | 34,560 | 2 days | upgrade `E05:2031`; emergency `E05:1838`; handover `E05:2171` |
 | Governance timelock | 34,560 | 2 days | `E05:1467-1521` |
-| Upgrade / handover / kit notice | 120,960 | 7 days | `E05:2013,2153` |
+| Upgrade / handover / kit notice | 120,960 | 7 days | `E05:2013,2153`; kit replacement uses the handover value (`NS/kit_replacement.rs:149`) |
 | Governance deposit and voting periods | 120,960 each | 7 days each | `E05:1467-1521` |
 | Evidence age (unbonding base) | 241,920 | 14 days | `E05:139-193` |
 | Unbonding margin | 720 | 1 hour | `E05:139-193` |
@@ -455,8 +464,9 @@ Epochs per week: 7. Epochs per 365-day year: 365.
 | Limit | Value | Source |
 |---|---|---|
 | Block bytes (engine) | 1,048,576; `max_gas` −1 | `E05:2584,2602` |
-| Transaction bytes | ≤ 262,144 | `NS/consensus_settlement.rs:408-411` |
-| Transactions per block | ≤ 1,000 | `NS/consensus_settlement.rs:3375-3388` |
+| Transaction bytes | 262,144 (approved; also the code ceiling) | `E05:16`; `NS/consensus_settlement.rs:408` |
+| Transactions per block | 1,000 (approved; also the code ceiling) | `E05:51`; `NS/consensus_settlement.rs:411,3374-3377` |
+| Ordinary transaction bytes per block | 1,000,000 (approved) | `E05:664`; `V1SPEC` Capacity row |
 | Signature checks per block | 200 (approved) | `V1SPEC` Capacity row |
 | Engine mempool | 2,100 transactions; 16,000,000 bytes | `E05:2932,2950` |
 | Application admission queue | 2,000 entries; 10,000,000 bytes; 2,000 signature checks (approved) | `E05:1168-1204`; `V1SPEC` Capacity row |
@@ -477,11 +487,11 @@ The admission queue refuses when full; it does not evict.
 
 **Self-bond.** Minimum 100,000 DGT (approved launch value, `E05:103`; governed within [10,000, 1,000,000] DGT). An owner unbonding below it removes the validator (`NS/runtime/validator_lifecycle.rs:1333-1334`).
 
-**Unbonding.** An unbond is withdrawable when all hold (`NS/runtime/validator_lifecycle.rs:186-195`):
+**Unbonding.** An unbond requested at height H takes effect at H + 2. Its last exposure height `h_last` is H + 1, with `t_last` that block's time (`NS/runtime/validator_lifecycle.rs:175-183`). It is withdrawable when all hold (`NS/runtime/validator_lifecycle.rs:186-195`):
 
 ```
-height > h_unbond + 241,920 + 720
-time   > t_unbond + 1,209,600 s + 3,600 s
+height > h_last + 241,920 + 720
+time   > t_last + 1,209,600 s + 3,600 s
 no unsettled penalty applies to it
 ```
 
@@ -508,7 +518,7 @@ Governance is part of v1 and runs from height 1 (derived, `E05:1352`).
 | Voting weight | bonded stake at the parent block; no vote delegation | `V1SPEC` Governance row |
 | Threshold arithmetic | `required(total, bps) = ceil(total × bps / 10000)` | `NS/runtime/governance_store.rs:119-130` |
 | Quorum | `turnout ≥ required(total_weight, 3340)`; abstentions count toward turnout | `NS/runtime/governance_store.rs:171-173`; `V1SPEC` |
-| Approval | `yes ≥ required(decisive, 5000)`, where `decisive = yes + no + no_with_veto`; **an exact tie passes** | `NS/runtime/governance_store.rs:163-168,176` |
+| Approval | `yes ≥ required(decisive, 5000)`, where `decisive = yes + no + no_with_veto`; **an exact tie passes**. A ballot with no decisive vote fails | `NS/runtime/governance_store.rs:163-168,174,176` |
 | Veto | fails if `no_with_veto ≥ required(decisive, 3340)` | `NS/runtime/governance_store.rs:175`; `V1SPEC` |
 | Deposit | 10,000 DGT, refunded at every outcome | `V1SPEC` |
 | Deposit / voting / timelock | 120,960 / 120,960 / 34,560 blocks | `E05:1467-1521` |
@@ -540,19 +550,22 @@ No variant deploys or invokes user code.
 
 ### 7.2 Serialization
 
-- **Outer transport:** JSON, with the signed envelope base64-encoded (`NS/consensus_settlement.rs:2670-2745`).
+- **Outer transport:** JSON, with the signed envelope base64-encoded (`NS/consensus_settlement.rs:2670-2745`). Root controls are the exception: they are not part of the JSON enum and are decoded from the raw transaction bytes first (`NS/consensus_settlement.rs:577-592,2675-2679`).
 - **Signed bytes:** a custom length-prefixed binary encoding (`PT/ordinary.rs:527-549`), not bincode, Borsh or protobuf.
 
 ### 7.3 Signed body and replay protection
 
-Signing input (`PT/ordinary.rs:10,527-549`):
+Signing input (`PT/ordinary.rs:10,527-547`). Ordinary v3 uses the same prefix and layout with version 3 (`PT/ordinary_v3.rs:12-13,653-654`):
 
 ```
 "DYTALLIX/ACCOUNT-TRANSACTION\0"
-‖ network ‖ chain_id ‖ genesis_digest
-‖ account_id ‖ key_generation ‖ nonce ‖ public_key
-‖ expiry_height ‖ fee_profile_digest ‖ maximum_fee ‖ gas_limit
-‖ memo ‖ actions
+‖ version (u16)
+‖ network (u8) ‖ chain_id ‖ genesis_digest
+‖ account_id ‖ authorization_generation (u64) ‖ spending_nonce (u64) ‖ key
+‖ expiry_height (u64)
+‖ ordinary_fee_contract_version (u16) ‖ fee_profile_version (u64) ‖ fee_profile_digest
+‖ fee_denomination (u8) ‖ maximum_fee (u128) ‖ gas_limit (u64)
+‖ memo ‖ action_count (u16) ‖ actions
 ```
 
 The signature is pure ML-DSA-65 over these bytes with an empty FIPS context (`RC/ordinary.rs:91-92,107`).
@@ -560,8 +573,8 @@ The signature is pure ML-DSA-65 over these bytes with an empty FIPS context (`RC
 Acceptance rules (`NS/ordinary_authority.rs:426-446`):
 
 - network, chain ID and genesis digest equal the chain's;
-- the named key and generation are the account's active ones;
-- `nonce` equals the account's `spending_nonce` exactly, which then increments by one;
+- the named key and `authorization_generation` are the account's active ones;
+- `spending_nonce` equals the account's next nonce exactly, which then increments by one;
 - `height < expiry_height`, and the expiry is within `max_expiry_lifetime` (240 blocks, `E05:843`).
 
 A signature is therefore bound to one chain, one genesis, one account state and one nonce.
@@ -577,11 +590,12 @@ A signature is therefore bound to one chain, one genesis, one account state and 
 ### 7.5 State commitment
 
 - **Store:** RocksDB (`node/dytallix-fast-launch/node/Cargo.toml:20`).
-- **Tree:** Jellyfish Merkle tree, `jmt` =0.12.0. Key hash = SHA3-256(key); leaf = SHA3-256(value); version = block height (`NS/state_tree.rs:4-8,33-39`). Committed key prefixes are listed at `NS/consensus_settlement.rs:1956-1976`.
+- **Tree:** Jellyfish Merkle tree, `jmt` =0.12.0. Key hash = SHA3-256(key); leaf = SHA3-256(value); version = block height (`NS/state_tree.rs:4-8,33-39`). Committed key prefixes are listed at `NS/consensus_settlement.rs:1956-1976`; three individual keys (the mode key, the chain ID and the withheld-fee counter) and, when governance is enabled, the governance prefix are also committed (`NS/consensus_settlement.rs:1978-1990`).
 - **App hash:** (`NS/consensus_settlement.rs:1931-1935,2146-2148`; `PT/state_proof.rs:18-19,149-167`)
 
 ```
-app_hash = SHA-256( "dytallix-cometbft-app-v1" ‖ JSON( (state_root, anchor) ) )
+height > 0:  app_hash = SHA-256( "dytallix-cometbft-app-v1"     ‖ JSON( (hex(state_root), anchor) ) )
+height = 0:  app_hash = SHA-256( "dytallix-cometbft-genesis-v1" ‖ JSON( hex(state_root) ) )
 ```
 
 - **Value encodings are mixed:** canonical JSON for most records (`NS/consensus_settlement.rs:1937-1943`), bincode v1 for pools and events (`NS/block_lifecycle.rs:145,211`; `NS/settlement.rs:137`), and big-endian integers for heights (`NS/block_lifecycle.rs:122`). A per-prefix encoding table is open (§12).
@@ -615,7 +629,7 @@ Source: `PT/units.rs:3-11`; `PT/ordinary.rs:76-82`.
 
 ### 8.2 DGT genesis distribution
 
-`DGT_TOTAL_UDGT = 1,000,000,000,000,000` (`PT/units.rs:10-11`). The genesis builder enforces that account balances sum to exactly this (`NS/genesis_build.rs:65,582-590`).
+`DGT_TOTAL_UDGT = 1,000,000,000,000,000` (`NS/genesis_build.rs:65`; the same total is defined in `PT/units.rs:10-11`). The genesis builder enforces that account balances sum to exactly this (`NS/genesis_build.rs:582-590`).
 
 Approved distribution (`TRUST:17`; `launch/DGT_TOKENOMICS.md:22-30`):
 
@@ -633,7 +647,7 @@ Approved distribution (`TRUST:17`; `launch/DGT_TOKENOMICS.md:22-30`):
 - **Enforced by code:** the total only. The builder has no per-bucket check.
 - **Not enforced:** the percentages, which are an approved input to the genesis build, verifiable by anyone once the genesis is published.
 - **Custody:** the founder holds 99.99% of DGT at genesis. There are no vesting contracts, because v1 has no contract runtime. Each bucket is an ordinary account; every movement out of it is a public transfer, and nothing in the protocol prevents the founder from moving it (`TRUST:17`).
-- **Native vesting:** the builder supports a `LinearAfterCliff` lock on genesis balances (`NS/genesis_build.rs:375-377,566`). Whether any mainnet bucket uses it is unresolved (§12).
+- **Native time locks:** the launch record states that there is no vesting at launch and that only unlocked balances are imported (`launch/DGT_TOKENOMICS.md:31`). The genesis builder nevertheless supports a `LinearAfterCliff` lock on genesis balances (`NS/genesis_build.rs:377,566`), and the rehearsal fixtures apply it to the team bucket. The record and the code disagree on whether the lock is built (§12).
 
 The treasury is a separate founder-held account, publicly listed.
 
@@ -720,7 +734,7 @@ The epoch index of height `h` is `(h − 1) / n` (`NS/runtime/issuance_timing.rs
 
 - **Validator share.** Each block's amount is divided by voting power among active validators and credited to each operator's owner: `floor(budget × power / total_power)` (`NS/runtime/validator_lifecycle.rs:893-908`; `NS/block_lifecycle.rs:208`).
 - **Staking share.** `floor(budget × weight / total)` per owner, computed by 128-bit long division (`NS/runtime/reward_allocation.rs:43-74`). Eligible stake is stake bonded to an active validator (`NS/runtime/reward_runtime.rs:369-382`).
-- **Remainders.** Floor remainders go to `rounding_reserve`; a block with no eligible stake pays to `inactive_reserve` (`NS/runtime/reward_runtime.rs:413-423`).
+- **Remainders.** For the staking share, floor remainders go to `rounding_reserve`, and a block with no eligible stake pays to `inactive_reserve` (`NS/runtime/reward_runtime.rs:413-423`). For the validator share, floor remainders, and the whole amount when every weight is zero, go to the validator payout reserve (`NS/runtime/reward_runtime.rs:329-339`).
 - **No reward index.** Liabilities are per-owner `unpaid` balances. One `RewardClaim` pays both shares with checked subtraction (`NS/settlement.rs:243-260`).
 - **No commission.** Owners bond to a validator; validators take no cut.
 - **Treasury and issuance reserve.** Credited each block (`NS/block_lifecycle.rs:92-118`). **No transaction debits them in v1**, so they accumulate until a root-signed upgrade adds a spend path.
@@ -808,7 +822,7 @@ The Rust SDK and the `dytallix` CLI live in `sdk/`. The CLI is the launch wallet
 Known divergences from the node, to fix before release:
 
 - A default `compatibility` feature links Round-3 `pqcrypto_sphincsplus` (SHAKE-192s), a different scheme and parameter set from the root's FIPS 205 SHAKE-256s (`sdk/crates/dytallix-core/Cargo.toml:10-11`).
-- `Address::from_public_key` still implements the legacy BLAKE3 address (`sdk/crates/dytallix-core/src/address.rs:50-61`). The node's V1 address (§4.1) is reached through vendored protocol types.
+- `DAddr::from_public_key` still implements the legacy BLAKE3 address (`sdk/crates/dytallix-core/src/address.rs:32,50-61`). This SDK type is the only place the name `DAddr` appears. The node's V1 address (§4.1) is reached through vendored protocol types.
 - The default chain ID is `dyt-local-1` (`sdk/crates/dytallix-sdk/src/transaction.rs:13`).
 
 ### 10.2 QuantumSentinel
@@ -830,7 +844,7 @@ Client-side file encryption with post-quantum key encapsulation protecting the f
 
 ---
 
-## 11. Changes From the April 2026 Papers
+## 11. Changes From the v1.0 Papers
 
 | Topic | Papers | Mainnet v1 |
 |---|---|---|
@@ -844,7 +858,7 @@ Client-side file encryption with post-quantum key encapsulation protecting the f
 | Slashing | Up to 100% | 5% on first duplicate vote, permanent removal |
 | Governance | Broad on-chain scope | Two action classes; root upgrade for everything else |
 | Validators | Open set | 1 at launch; permissioned registration; cap 16, governable to 32 |
-| Product modules | Aegis, Garrison, Consul, Horizon, Vector | QuantumSentinel, QuantumLink, QuantumVault |
+| Product modules | Five named modules, all retired | QuantumSentinel, QuantumLink, QuantumVault |
 
 The following paper mechanisms are withdrawn and are not planned: the proof-triggered automatic signature revoker, delegated signing envelopes for constrained devices, the threshold-ECDSA bridge, and the enclave-attested hybrid.
 
@@ -857,7 +871,7 @@ Unresolved in the source at commit `8bbfd44`. None is guessed at above.
 **Launch inputs that do not yet exist.**
 
 1. The mainnet genesis: account addresses, bucket rows, DRT bootstrap recipients, validator record, genesis time and signed digest. `launch/genesis/` holds only `IDENTITY.json` and an empty `PROPOSALS.json`.
-2. Whether any genesis bucket carries a `LinearAfterCliff` lock. `launch/DGT_TOKENOMICS.md:31` says no vesting at launch; the rehearsal fixtures lock the team bucket.
+2. `launch/DGT_TOKENOMICS.md:31` says no vesting at launch and that production vesting is not built. The genesis builder implements a `LinearAfterCliff` lock and the rehearsal fixtures apply it to the team bucket. The record or the fixtures should be corrected.
 3. Whether the four operators' and five holders' DGT come from Reserve or from Team. The rehearsal fixture takes operator self-bonds from Reserve (199.6M).
 
 **Behavior not yet established from source.**
@@ -877,6 +891,8 @@ Unresolved in the source at commit `8bbfd44`. None is guessed at above.
 13. Profile-name constants reading "local-qualification" (`NS/runtime/validator_lifecycle.rs:12`; `NS/runtime/penalty_custody.rs:14`).
 14. Unchecked arithmetic sites that appear bounded but should be checked or proven: `NS/runtime/issuance_timing.rs:138-140`, `NS/runtime/governance_store.rs:125`, `NS/runtime/penalty_custody.rs:929`, `AE/lib.rs:198,213,230`.
 15. The SDK divergences in §10.1 and the stale manifests in §9.4.
+17. `node/Cargo.lock:1624-1692` lists `wasm-bindgen`, `wasm-encoder` and `wasmparser`. The node manifest declares no WASM dependency and no code path executes WASM, but which crate pulls these entries in was not traced.
+18. Stated here from the launch documents and not confirmed in code: that penalized DGT cannot be spent by any transaction, that a governance deposit is refunded at every outcome, that no transaction debits the treasury pool or the reserves, and that the root helper's digest pin is enforced.
 16. The audit record. `launch/TRUST_MODEL.md`, `V1SPEC` and the 13 November 2026 approval state that there is no independent audit. If the planned audit (§9.1) proceeds, those files need a new dated approval and matching wording.
 
 ---

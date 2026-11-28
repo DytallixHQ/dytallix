@@ -17,6 +17,19 @@ on the production hosts as staging with rehearsal keys only. The pass criteria a
 [launch/approvals/P01_T06_SIMULATION_PLAN_2026-10-11.json](launch/approvals/P01_T06_SIMULATION_PLAN_2026-10-11.json)
 and [node/docs/mainnet/launch-rehearsals.md](node/docs/mainnet/launch-rehearsals.md).
 
+## Documentation & Specifications
+
+| Document | What it is |
+|---|---|
+| [SPECIFICATION.md](SPECIFICATION.md) | Canonical mainnet v1 engineering specification, with a source reference for every parameter |
+| [launch/TRUST_MODEL.md](launch/TRUST_MODEL.md) | Launch topology, root controls and custody disclosures |
+| [Foundational Whitepaper v2.0](docs/whitepapers/Dytallix_Foundational_Whitepaper_v2.md) | Motivation, design principles, trust model and roadmap ([PDF](docs/whitepapers/pdf/Dytallix_Foundational_Whitepaper_v2.pdf)) |
+| [Technical Whitepaper v2.0](docs/whitepapers/Dytallix_Technical_Whitepaper_v2.md) | Cryptography, networking, consensus and wire structures ([PDF](docs/whitepapers/pdf/Dytallix_Technical_Whitepaper_v2.pdf)) |
+| [Tokenomics Whitepaper v2.0](docs/whitepapers/Dytallix_Tokenomics_Whitepaper_v2.md) | DGT and DRT, fees, issuance, rewards and economic risks ([PDF](docs/whitepapers/pdf/Dytallix_Tokenomics_Whitepaper_v2.pdf)) |
+| [docs/archive/v1-jan-2026/](docs/archive/v1-jan-2026/README.md) | Historical research archive: the superseded v1.0 papers |
+
+Where a whitepaper and the specification differ, the specification governs; where the specification and the code differ, the code governs.
+
 ## Layout
 
 | Folder | Contents |

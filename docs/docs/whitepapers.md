@@ -1,54 +1,32 @@
 # Whitepapers
 
-The three core Dytallix whitepapers are bundled directly in this repository so
-they can be referenced from the docs site and the GitHub repo without relying on
-external file hosting.
+## Current papers (v2.0)
 
-Use the whitepapers for long-form design context. Several of their claims are
-superseded by the mainnet candidate; see
-[Errata for the mainnet candidate](#errata-for-the-mainnet-candidate).
+The v2.0 papers describe the mainnet candidate. They are derived from the
+protocol specification and the launch trust model, which govern where a paper
+differs from them.
 
-## Recommended Reading Order
+| Document | Audience | Markdown | PDF |
+|---|---|---|---|
+| Foundational Whitepaper v2.0 | General | [read](https://github.com/DytallixHQ/dytallix/blob/main/docs/whitepapers/Dytallix_Foundational_Whitepaper_v2.md) | [download](https://github.com/DytallixHQ/dytallix/blob/main/docs/whitepapers/pdf/Dytallix_Foundational_Whitepaper_v2.pdf) |
+| Technical Whitepaper v2.0 | Cryptographers, auditors, engineers | [read](https://github.com/DytallixHQ/dytallix/blob/main/docs/whitepapers/Dytallix_Technical_Whitepaper_v2.md) | [download](https://github.com/DytallixHQ/dytallix/blob/main/docs/whitepapers/pdf/Dytallix_Technical_Whitepaper_v2.pdf) |
+| Tokenomics Whitepaper v2.0 | Economists, validators, token holders | [read](https://github.com/DytallixHQ/dytallix/blob/main/docs/whitepapers/Dytallix_Tokenomics_Whitepaper_v2.md) | [download](https://github.com/DytallixHQ/dytallix/blob/main/docs/whitepapers/pdf/Dytallix_Tokenomics_Whitepaper_v2.pdf) |
 
-1. foundational
-2. technical
-3. tokenomics
+- [Protocol specification](https://github.com/DytallixHQ/dytallix/blob/main/SPECIFICATION.md): every parameter, with its source file.
+- [Launch trust model](https://github.com/DytallixHQ/dytallix/blob/main/launch/TRUST_MODEL.md): who runs the network, who holds its controls and its tokens.
 
-## Bundled PDFs
+## Archived papers (v1.0)
 
-### Foundational White Paper
+The January 2026 v1.0 papers are superseded. They describe an earlier design
+and do not represent the mainnet candidate. They are kept, unchanged, in the
+[archive](https://github.com/DytallixHQ/dytallix/blob/main/docs/archive/v1-jan-2026/README.md).
 
-- file: [Dytallix Foundational White Paper](assets/whitepapers/dytallix-foundational-white-paper.pdf)
-- pages: `28`
-- focus: product vision, protocol framing, and the long-form conceptual model
+The errata below record, claim by claim, where the v1.0 papers differ from
+the mainnet candidate. Section numbers refer to the archived PDFs.
 
-### Technical White Paper
-
-- file: [Dytallix Technical White Paper](assets/whitepapers/dytallix-technical-white-paper.pdf)
-- pages: `15`
-- focus: technical architecture, developer-facing mechanics, and implementation
-  context
-
-### Tokenomics Paper
-
-- file: [Dytallix Tokenomics Paper](assets/whitepapers/dytallix-tokenomics-paper.pdf)
-- pages: `20`
-- focus: dual-token economics, incentive design, and governance-related economic
-  structure
-
-## Important Caveat
-
-The whitepapers describe an earlier protocol design. The PDFs cannot be
-edited. The mainnet candidate differs from them in consensus, penalties,
-fees, governance, oracles and interoperability. The errata below list each
-difference.
-
-The public testnet is a separate chain and differs from both. For example,
-its node reported `udgt` as the fee denomination in April 2026, while the
-mainnet candidate charges fees in uDRT.
-
-For builders, use the whitepapers for context only. Use the errata and the
-linked architecture documents for the mainnet candidate's behavior.
+The public testnet was a separate chain, retired on 4 October 2026, and
+differed from both. For example, its node reported `udgt` as the fee
+denomination in April 2026, while the mainnet candidate charges fees in uDRT.
 
 ## Errata for the mainnet candidate
 
