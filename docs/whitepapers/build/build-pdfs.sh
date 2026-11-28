@@ -55,6 +55,7 @@ for name in "${papers[@]}"; do
     --template "$here/template.typ" \
     --shift-heading-level-by=-1 \
     --columns=100 \
+    --wrap=none \
     -V title="$title" \
     -V short-title="${title#Dytallix }" \
     -V version="$version" \
@@ -67,10 +68,19 @@ for name in "${papers[@]}"; do
   #  - left-align tables instead of centring them;
   #  - size columns to their content instead of pandoc's equal percentages;
   #  - print thousands separators inside math without the space Typst adds after a comma.
+  #  - keep a paragraph that introduces a table, list, code block or equation on the
+  #    same page as what it introduces.
   perl -0pi -e '
     s/align\(center\)\[#table\(/[#table(/g;
     s/columns: \(([^()]*%[^()]*)\),/"columns: " . (() = $1 =~ m{%}g) . ","/ge;
     s/(\d)\\,(?=\d)/$1","/g;
+    my @part = split /(^```[^\n]*\n.*?^```[ \t]*\n)/ms, $_;
+    for my $i (0 .. $#part) {
+      next if $i % 2;                       # odd parts are code blocks: leave them alone
+      my $code_next = $i < $#part ? "|\\z" : "";
+      $part[$i] =~ s/^((?:#strong\[|#emph\[|[A-Za-z0-9`(])[^\n]*)\n(\n*)(?=#figure\(|- |\+ |\$ $code_next)/#block(sticky: true)[$1]\n$2/mg;
+    }
+    $_ = join "", @part;
   ' "$work/$name.typ"
 
   typst compile --root "$wp" "$work/$name.typ" "$out/Dytallix_${name}_Whitepaper_v2.pdf" 2>"$work/$name.log" \
