@@ -2318,7 +2318,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 - Five local four-validator drills cover graceful restart, abrupt process loss, stopped restore and same-version replacement/restoration.
 - All 261 checks passed and block commitment resumed. Runbook preparation defines halt and recovery conditions.
-- Runbooks exist for every incident class (node/docs/operations/), and the CI staging network drills host loss, process kill, partition, peer drop, latency and loss (faults.py), the restore and the validator recovery; host loss on the real staging sentry is built and approved for one run (P01_T05_HOST_LOSS_REAL_2026-11-10).
+- Runbooks exist for every incident class (node/docs/operations/), and the CI staging network drills host loss, process kill, partition, peer drop, latency and loss (faults.py), the restore and the validator recovery; host loss on the real staging sentry passed once on 17 November 2026: off for 210 s, a block 33 s after power-on, against the 600 s target (P01_T05_HOST_LOSS_REAL_2026-11-10).
 
 **Evidence**
 
