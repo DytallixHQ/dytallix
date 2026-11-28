@@ -1,0 +1,28 @@
+name: Specification ambiguity
+description: A rule in the specification that can be read two ways, or disagrees with the code.
+title: "[spec] "
+labels: ["spec-ambiguity"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Stage 1 asks for one unambiguous specification. Name the rule, the two readings, and which one the code follows if you checked.
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The document and section (for example MAINNET_V1_SPEC.md, a heading), and the commit.
+    validations:
+      required: true
+  - type: textarea
+    id: readings
+    attributes:
+      label: The readings
+      description: Each way the rule can be read, with its consequence.
+    validations:
+      required: true
+  - type: textarea
+    id: code
+    attributes:
+      label: What the code does
+      description: The file and line, if you checked.

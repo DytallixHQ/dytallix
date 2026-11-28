@@ -1,0 +1,65 @@
+name: Review finding
+description: A bug in the release candidate that is not a vulnerability.
+title: "[finding] "
+labels: ["review-finding"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **A vulnerability goes to the private routes in [SECURITY.md](https://github.com/DytallixHQ/dytallix/blob/main/SECURITY.md), never here.** If you are not sure, report it privately.
+        See the [review guide](https://github.com/DytallixHQ/dytallix/blob/main/launch/review/REVIEW_GUIDE.md) for the scope.
+  - type: checkboxes
+    id: not-security
+    attributes:
+      label: Not a vulnerability
+      options:
+        - label: This cannot be used to break consensus, move or create funds, bypass a root control, double sign, or weaken the post-quantum boundary.
+          required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit or release
+      description: The commit or release digest you reviewed.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Protocol and economics
+        - Post-quantum cryptography
+        - Consensus engine
+        - State and state sync
+        - Keys, recovery and root controls
+        - Clients (SDK, CLI)
+        - Genesis and release
+        - Operations and runbooks
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What is wrong
+      description: The file and line, what it does, and what it should do.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: Commands, a test, or the inputs that show it.
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Your severity assessment
+      options:
+        - Low
+        - Medium
+        - High
+  - type: input
+    id: credit
+    attributes:
+      label: Credit
+      description: The name to credit, or "none".
