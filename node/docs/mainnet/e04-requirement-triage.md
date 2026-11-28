@@ -161,13 +161,13 @@ a published partial mesh within 64 pins. Steps A1 to A7 implement it.
 | GOV-001 | NOT E04 | Rules done; values E05. |
 | GOV-002 | DONE | Timelock, bound action, one execution, refunds. |
 | GOV-004 | DONE | Claim fixed: linear stake weighting; the docs and whitepaper errata drop quadratic voting and decay. |
-| STATE-001 | PARTIAL | Commitment frozen (JMT); layout still changes; no key-space spec. |
-| STATE-002 | PARTIAL | Windows done; block and emission records unpruned; journal limit halts (GAP 2); restart replays all (GAP 3). |
-| STATE-003 | GAP 4 | Snapshots are stubs. |
+| STATE-001 | PARTIAL | Commitment frozen (JMT). Key-space spec and its check built ([state key space v1](../architecture/state-keyspace-v1.md)); the layout freeze awaits P01. |
+| STATE-002 | PARTIAL | Windows done; gaps 2 and 3 closed: the issuance journal keeps a window and never halts, block and emission records are pruned, and a restart reads only the blocks after its startup checkpoint (#136, #137; tests `issuance_runs_past_the_journal_window_and_keeps_only_the_window`, `a_pruned_node_keeps_the_window_and_restarts_from_it`, `startup_reads_only_the_blocks_after_the_checkpoint_at_any_history_length`). Long-run growth is T05's endurance measurement. |
+| STATE-003 | GAP 4 | Gap 4 closed: snapshots are written at the E05 interval and restore to the same application hash (state sync v1; `a_snapshot_restores_on_an_empty_node_and_the_chain_continues`, the CI state sync join). Row status not yet reviewed. |
 | STATE-004 | NOT E04 | T05. |
 | SYNC-001 | POLICY | Genesis-only start; D06-Q02. |
-| SYNC-002 | GAP 4 | Snapshot path missing. |
-| SYNC-003 | PARTIAL | Replay checked; restored node would fail the complete check and observation (GAP 3, 4). |
+| SYNC-002 | GAP 4 | Gap 4 closed: snapshot export, chunk checks and restore built (state sync v1); the CI state sync join proves a two-node join. Row status not yet reviewed. |
+| SYNC-003 | PARTIAL | Replay checked; gaps 3 and 4 closed: a restored node passes its startup check, restarts and follows the chain across epoch boundaries (`a_snapshot_restores_on_an_empty_node_and_the_chain_continues`, two-block epochs). The restore drill on the production hosts remains (phase 2). |
 | SYNC-004 | NOT E04 | T05. |
 | MEM-001 | DONE | Exact nonce, conflicts refused, reset at head. |
 | MEM-002 | PARTIAL | Duplicate bypass closed and mempool rules pinned (gap 6); capacity values open (D06-Q02). |
