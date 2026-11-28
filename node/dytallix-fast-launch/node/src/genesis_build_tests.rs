@@ -298,9 +298,17 @@ fn genesis_time_is_explicit_whole_seconds() {
         "2027-01-01T00:00:00.5Z",
         "2027-01-01 00:00:00Z",
         "2027-13-01T00:00:00Z",
+        "2027-02-30T14:00:00Z",
+        "2027-02-29T00:00:00Z",
+        "2027-04-31T00:00:00Z",
+        "1900-02-29T00:00:00Z",
     ] {
         let error = refused(|v| v["genesis_time"] = bad.into());
         assert!(error.contains("genesis_time"), "{bad}: {error}");
+    }
+    // A leap day is a real date.
+    for good in ["2028-02-29T00:00:00Z", "2000-02-29T00:00:00Z"] {
+        assert!(super::genesis_time(good).is_ok(), "{good}");
     }
 }
 

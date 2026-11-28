@@ -484,9 +484,17 @@ fn genesis_time(value: &str) -> Result<()> {
         "genesis_time must be whole seconds in UTC, as YYYY-MM-DDTHH:MM:SSZ"
     );
     let field = |r: std::ops::Range<usize>| value[r].parse::<u32>().expect("digits");
+    let (year, month) = (field(0..4), field(5..7));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
     ensure!(
-        (1..=12).contains(&field(5..7))
-            && (1..=31).contains(&field(8..10))
+        (1..=12).contains(&month)
+            && (1..=days).contains(&field(8..10))
             && field(11..13) < 24
             && field(14..16) < 60
             && field(17..19) < 60,
