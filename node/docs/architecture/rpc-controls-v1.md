@@ -90,7 +90,7 @@ stay fixed; a larger ceiling needs a new build.
 | WebSocket, root browsing, URI-form POST | HTTP 501 |
 | Deadline or cancellation | HTTP 504 |
 | `abci_query` with `prove=true` | result code 1, log `application proofs are not qualified` (proofs come from `/state/proof`) |
-| `abci_query` refused by the application (unknown path, malformed identifier, historical height) | GET: HTTP 500; POST: JSON-RPC -32603, with the application's reason in the message |
+| `abci_query` refused by the application (unknown path, malformed identifier, historical height) | result code 1, log the application's reason. The bridge never answers a refusal with an error, which would stop the engine's query connection and the engine (AI review consensus-01) |
 | Transaction results | code 0 success, 1 refused and not charged, 2 infrastructure failure, 3 charged failure (interfaces v1) |
 
 ## Public endpoint contract

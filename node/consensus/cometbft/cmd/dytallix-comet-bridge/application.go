@@ -290,6 +290,13 @@ func (a *application) Query(ctx context.Context, req *abci.RequestQuery) (*abci.
 	}
 	payload := map[string]any{"path": req.Path, "data": base64.StdEncoding.EncodeToString(req.Data), "height": req.Height, "prove": req.Prove}
 	if err := a.child.call(ctx, "query", payload, &result); err != nil {
+		// Any ABCI handler error stops the engine's query connection and the
+		// engine with it, so a refusal must come back as a result: code 1
+		// and the application's reason (rpc-controls v1).
+		var refused *rejection
+		if errors.As(err, &refused) {
+			return &abci.ResponseQuery{Code: 1, Log: refused.reason}, nil
+		}
 		return nil, err
 	}
 	value, err := base64.StdEncoding.Strict().DecodeString(result.Value)
