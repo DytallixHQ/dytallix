@@ -27,6 +27,13 @@
 #set list(indent: 0.6em, spacing: 0.6em)
 #set enum(indent: 0.6em, spacing: 0.6em)
 
+// Pagination: a paragraph, a list or a table never splits across a page
+// break. If one does not fit in the space left, it moves to the next page.
+#set block(spacing: 0.95em)
+#show par: it => block(breakable: false, it)
+#show list: it => block(breakable: false, it)
+#show enum: it => block(breakable: false, it)
+
 #show heading: set text(font: "Libertinus Sans", weight: "semibold")
 #show heading: set block(sticky: true)
 #show heading.where(level: 1): it => block(above: 2em, below: 1em)[
@@ -49,7 +56,7 @@
 )
 
 // Tables: left-aligned, light rules, shaded header, smaller type.
-#show figure.where(kind: table): set block(breakable: true)
+#show figure.where(kind: table): set block(breakable: false)
 #show figure.where(kind: table): set align(left)
 #show table: set text(size: 8.8pt)
 #show table: set par(justify: false, leading: 0.5em)
