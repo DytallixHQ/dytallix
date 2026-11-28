@@ -15,7 +15,7 @@
       },
       {
         "path": "launch/LAUNCH_GATES.json",
-        "sha256": "b15c68ccc822f568cc89d07a23b347cf31b5392e4bd2267d8af686a128f26994"
+        "sha256": "b0bc60c1172ab86e474825e4f1f3d8c752016018263b6e70ee2f9f3e3c4168a9"
       },
       {
         "path": "launch/simulations/results/campaign/2026-11-03.json",
@@ -1758,13 +1758,13 @@
         "id": "G08",
         "name": "Validator recovery",
         "status": "in_progress",
-        "next": "New Rust behavior needs native requalification. Off-host recovery, signing-state conflicts, accepted custodians, measured recovery objectives and operator acceptance remain open."
+        "next": "Validator recovery with the signing guard is built and passed once on staging hosts with a short chain. Catch-up time through consensus on a long chain, the drill on the production hosts, the alert when the validator loses its sentry (proposed) and acceptance under the acceptance profile remain open."
       },
       {
         "id": "G09",
         "name": "State recovery",
         "status": "in_progress",
-        "next": "A stopped same-host restore before later signing does not cover stale snapshots, corruption, physical loss or production recovery objectives."
+        "next": "Snapshot restore, off-host backup and restore, and bounded restart are built and tested in CI. The restore drill on the production hosts, its measured times against the 4-hour sentry objective and acceptance under the acceptance profile remain open."
       },
       {
         "id": "G10",
@@ -1872,25 +1872,25 @@
         "id": "G27",
         "name": "Monitoring",
         "status": "in_progress",
-        "next": "The selected build omits the embedded metrics listener. Required monitoring interface/coverage, accepted owner, thresholds and operational validation remain open."
+        "next": "Metrics and the monitor job are built and approved, with no listener. Operation on the production hosts, the backup person and acceptance under the acceptance profile remain open."
       },
       {
         "id": "G28",
         "name": "Alerting",
         "status": "in_progress",
-        "next": "Alert thresholds, contacts and operational acceptance remain unset. Checklist validation does not demonstrate alert delivery."
+        "next": "Thresholds, routing and delivery are approved and built, and exercised in CI. The backup person, delivery on the staging hosts, and the proposed validator-isolated rule remain open."
       },
       {
         "id": "G29",
         "name": "Backup procedures",
         "status": "in_progress",
-        "next": "Same-host stopped-fleet backup does not qualify off-host storage, stale-signing safety or production backup objectives."
+        "next": "Backup frequency, retention, destination and the restore path are approved and built, proven in CI. Off-host restore on the production hosts and acceptance under the acceptance profile remain open."
       },
       {
         "id": "G30",
         "name": "Disaster recovery",
         "status": "in_progress",
-        "next": "The full failure matrix and off-host Linux recovery remain unexecuted; five local drills cover only a subset."
+        "next": "The failure matrix is built and drilled in CI; the staging campaign's repetitions and timed distributions on the production hosts and acceptance under the acceptance profile remain open."
       },
       {
         "id": "G31",

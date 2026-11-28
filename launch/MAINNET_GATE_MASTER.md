@@ -759,6 +759,8 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Verified same-fixture graceful restart and manual recovery after one selected engine crash under systemd. The fixture retains signing state and committed receipts. This does not qualify off-host recovery or stale signer restoration.
 - Normal frozen and resumed restarts preserved control history, peer identities and the persistent upgrade hold. Signing-state positions and same-position digests were checked.
 - Local actual-database checks preserve emergency and upgrade state across failed commit, lost acknowledgement and restart. Public custody intake now validates required evidence structure.
+- Validator recovery (T9, recovery.py) is built with the signing guard and the sentry hold (#134), proven by the CI validator-recovery-drill step, and passed on the staging hosts of dytallix-staging-3 on 11 November 2026: 834 s from declaration to the first block after the halt, against the 8-hour objective (launch/operations/runs/2026-11-11-staging-3-t9.md).
+- The staging double sign of 10 November 2026 is closed; P01 decided on 13 November 2026 that the validator unit keeps Restart=no and starts only by hand after the guard and the sentry hold (launch/approvals/P01_T06_RESTART_POLICY_2026-11-13.json).
 
 **Evidence**
 
@@ -805,9 +807,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Qualify remaining Linux failure/recovery scenarios and off-host replacement on approved x86_64 staging.
-- Demonstrate exclusive signing and safe handling of stale or conflicting signer state.
-- Measure approved recovery objectives and obtain operator acceptance.
+- Measure catch-up through consensus for a long chain against the 6-hour objective (incident 2026-11-10, still open).
+- Run the validator recovery drill on the production hosts with rehearsal identities, 3 to 5 times for the campaign (campaign.faults.validator_host).
+- Decide the validator-isolated alert (launch/proposals/T06_SENTRY_WATCH_2026-11-28.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Recover and replace validators through documented procedures while preserving finalized state, key custody and exclusive signing. Meet approved recovery objectives and rejoin consensus safely.
 
@@ -818,7 +821,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Validator operators, SRE lead and founder recovery review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** New Rust behavior needs native requalification. Off-host recovery, signing-state conflicts, accepted custodians, measured recovery objectives and operator acceptance remain open.
+**Current blocker:** Validator recovery with the signing guard is built and passed once on staging hosts with a short chain. Catch-up time through consensus on a long chain, the drill on the production hosts, the alert when the validator loses its sentry (proposed) and acceptance under the acceptance profile remain open.
 
 **Decision and record dependencies:** D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D10-Q01, D10-Q02, D10-Q03, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -844,6 +847,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Stopped backup restored 79 files and exact committed state; five receipts persisted across four validators.
 - Latest supervision checks confirm restart commitment, without adding database-restore coverage.
 - Added durable emergency state and immutable receipts to the existing atomic commit batch. Development recovery validates control history; application restart also repeats cryptographic verification.
+- State sync v1 is built: snapshots at the E05 interval, chunk checks, restore to the same application hash, and a restored node that passes its startup check and follows the chain (node/docs/architecture/state-sync-v1.md; tests a_snapshot_restores_on_an_empty_node_and_the_chain_continues and restore_refuses_untrusted_or_altered_snapshots; the CI state sync join).
+- Off-host disaster recovery is built: the sentry's daily encrypted snapshot to a second provider and the restore drill (restore_drill.py, CI restore drill; node/docs/architecture/disaster-recovery-v1.md).
+- Startup reads only the blocks after the startup checkpoint; the complete check runs on a stopped copy (P01_T06_STARTUP_CHECK_SCOPE_2026-11-13).
 
 **Evidence**
 
@@ -870,9 +876,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Qualify corruption, server/disk loss, snapshot restore and off-host recovery on the complete frozen Linux stack.
-- Verify finalized history, state hashes, supply, stake and signer exclusivity for every required scenario.
-- Meet approved recovery and retention objectives and record reviewer acceptance.
+- Run the restore drill on the production hosts, 3 to 5 times (campaign.faults.sentry_rebuild), and the quarterly complete check on a stopped copy.
+- Verify finalized history, state hashes, supply, stake and signer exclusivity in each run (T6 reconciliation).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Restore application and consensus state after the required failures. Verify finalized history, balances, supply, stake, receipts and signing safety after every recovery.
 
@@ -883,7 +889,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Storage/SRE leads and founder recovery review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** A stopped same-host restore before later signing does not cover stale snapshots, corruption, physical loss or production recovery objectives.
+**Current blocker:** Snapshot restore, off-host backup and restore, and bounded restart are built and tested in CI. The restore drill on the production hosts, its measured times against the 4-hour sentry objective and acceptance under the acceptance profile remain open.
 
 **Decision and record dependencies:** D06-Q01, D06-Q02, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2142,6 +2148,8 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 - Runbook tooling checks fifteen ordered steps and all 23 prerequisite edges.
 - Local engine and operations evidence records height, receipts, state and restart observations.
 - Mapped the disabled embedded metrics listener to the still-required monitoring deliverable. Omitting the listener does not waive production telemetry coverage or select a replacement interface.
+- Metrics are built without a listener, inside G35: the engine and application write the approved core set as Prometheus text files (node/docs/architecture/metrics-v1.md; metric set P01_E05_METRIC_SET_2026-10-10).
+- The monitor job (monitoring v1) reads them every minute, keeps 396 days of history uploaded encrypted, and pushes heartbeats outbound; its services are approved (P01_E05_MONITORING_SERVICES_2026-10-12).
 
 **Evidence**
 
@@ -2167,9 +2175,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Implement the full production measurement/export path compatible with G35; do not infer coverage from local logs.
-- Approve thresholds, retention, service targets and named owners.
-- Verify all listed Day 9 measurements and independent monitoring-service health on the frozen topology.
+- Install the monitor settings on the production hosts and run the staging campaign with them (phase 2).
+- Name the backup person (D12-Q02 escalation).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Deploy monitoring for every required consensus, validator, transaction, accounting, governance, resource and RPC measurement. Verify accurate collection, retention, dashboards and independent monitoring-service health.
 
@@ -2181,7 +2189,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** SRE lead and founder operations review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** The selected build omits the embedded metrics listener. Required monitoring interface/coverage, accepted owner, thresholds and operational validation remain open.
+**Current blocker:** Metrics and the monitor job are built and approved, with no listener. Operation on the production hosts, the backup person and acceptance under the acceptance profile remain open.
 
 **Decision and record dependencies:** D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2204,6 +2212,8 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 - Runbook preparation defines alert verification and communication fields.
 - Historical infrastructure and service preflight evidence is retained; no live alert acceptance is claimed.
+- The alert rules and severities are approved (P01_E05_ALERT_RULES_2026-10-10) and the routing (P01_E05_ALERT_ROUTING_2026-10-14): an ntfy.sh topic with a secret name for every alert, and a Healthchecks.io failure URL that e-mails the backup person for an unacknowledged severity 1 alert.
+- Delivery is built in the monitor job, outbound through curl so no release binary carries TLS (G35), and exercised by the CI monitor drill and the fault-alert drill (fault_alerts.py).
 
 **Evidence**
 
@@ -2218,9 +2228,10 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Configure all Day 9 alert conditions, thresholds, authenticated routing and named primary/backup contacts.
-- Exercise each alert and record actual delivery, acknowledgement and escalation.
-- Verify monitoring failure detection and approve on-call coverage against service objectives.
+- Name the backup person and test the escalation once.
+- Exercise the alerts on the staging hosts (campaign.faults.alerts: 30 partitions and host losses, 3 heavy faults).
+- Decide the validator-isolated alert (launch/proposals/T06_SENTRY_WATCH_2026-11-28.md).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Deliver actionable alerts for every required halt, outage, supply, staking, governance, signature-failure and restart-loop condition. Verify receipt, acknowledgement, escalation and monitoring-service failure detection.
 
@@ -2232,7 +2243,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** SRE/on-call lead and founder operations review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Alert thresholds, contacts and operational acceptance remain unset. Checklist validation does not demonstrate alert delivery.
+**Current blocker:** Thresholds, routing and delivery are approved and built, and exercised in CI. The backup person, delivery on the staging hosts, and the proposed validator-isolated rule remain open.
 
 **Decision and record dependencies:** D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2253,6 +2264,8 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 - Stopped local backup restored 79 files and retained exact state and receipts across four validators.
 - Recovery and release contracts require backup verification and signing-state continuity before replacement.
+- Backup policy approved (D12-Q02): daily snapshots, encrypted, copied to a second provider; signing state never restored (P01_E05_DISASTER_RECOVERY_2026-10-07, P01_E05_RESTORE_2026-10-08).
+- Built: the sentry's backup job and the restore path with the restore drill in CI (node/docs/architecture/disaster-recovery-v1.md); a replacement validator's signing state is set at the halt height by the signing guard (#134).
 
 **Evidence**
 
@@ -2272,9 +2285,8 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Approve backup frequency, retention, custody, off-host destination and recovery objectives.
-- Qualify consistent backups and off-host restore of the complete frozen Linux stack.
-- Demonstrate stale-signing-state rejection, signer exclusivity and operator execution of the written procedure.
+- Run the backup and the off-host restore on the production hosts (phase 2).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Create documented production snapshot and backup procedures. Verify consistent application/consensus/signer backups, retention, protected off-host storage and successful restoration against approved recovery objectives.
 
@@ -2285,7 +2297,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** Storage/SRE leads, custodians and founder recovery review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** Same-host stopped-fleet backup does not qualify off-host storage, stale-signing safety or production backup objectives.
+**Current blocker:** Backup frequency, retention, destination and the restore path are approved and built, proven in CI. Off-host restore on the production hosts and acceptance under the acceptance profile remain open.
 
 **Decision and record dependencies:** D10-Q01, D10-Q02, D10-Q03, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
@@ -2306,6 +2318,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 - Five local four-validator drills cover graceful restart, abrupt process loss, stopped restore and same-version replacement/restoration.
 - All 261 checks passed and block commitment resumed. Runbook preparation defines halt and recovery conditions.
+- Runbooks exist for every incident class (node/docs/operations/), and the CI staging network drills host loss, process kill, partition, peer drop, latency and loss (faults.py), the restore and the validator recovery; host loss on the real staging sentry is built and approved for one run (P01_T05_HOST_LOSS_REAL_2026-11-10).
 
 **Evidence**
 
@@ -2322,9 +2335,9 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Remaining work**
 
-- Qualify the remaining corruption, server/disk loss, partition, resource-pressure and off-host scenarios on approved disposable Linux staging.
-- Measure each approved recovery objective and reconcile state, supply, stake and signing safety.
-- Record the founder's operator and recovery acceptance (not independent).
+- Run the campaign's fault part on the production hosts: about 30 of each quick fault and 3 to 5 of each heavy fault (campaign.py plans the batches).
+- Reconcile state, supply, stake and signing safety after each (T6).
+- Record the founder's acceptance under acceptance_profile.
 
 **Acceptance requirement:** Recover from the required server, state, disk, network and resource failures using documented procedures. Preserve finalized history, supply and exclusive signing; meet approved service and recovery objectives.
 
@@ -2335,7 +2348,7 @@ Exact SHA-256 values are in this gate's JSON evidence entries. Package result re
 
 **Acceptance authority:** SRE/incident lead and founder recovery review (not independent). The founder accepts under the acceptance profile; there is no independent reviewer. The acceptance record remains unset.
 
-**Current blocker:** The full failure matrix and off-host Linux recovery remain unexecuted; five local drills cover only a subset.
+**Current blocker:** The failure matrix is built and drilled in CI; the staging campaign's repetitions and timed distributions on the production hosts and acceptance under the acceptance profile remain open.
 
 **Decision and record dependencies:** D06-Q01, D06-Q02, D09-Q01, D09-Q02, D09-Q03, D09-Q04, D09-Q05, D10-Q01, D10-Q02, D10-Q03, D12-Q01, D12-Q02, D12-Q03, D14-Q01, D14-Q02, D14-Q03. See exact questions and source status in this gate's JSON record.
 
