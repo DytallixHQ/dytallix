@@ -71,7 +71,21 @@ to the first report, which keeps the credit.
 AI reviews are kept in this folder, one file per review, each headed **AI
 review, not an independent review**, with the model, the commit it read, its
 scope and what it did not cover. Their findings are tracked like everyone
-else's. The first is [AI_REVIEW_2026-11-28.md](AI_REVIEW_2026-11-28.md).
+else's. The AI that wrote them is of the same model family that wrote much
+of the code, so they are a correlated opinion, not a second one.
+
+| Review (28 November 2026, before the freeze) | Area |
+|---|---|
+| [AI_REVIEW_2026-11-28.md](AI_REVIEW_2026-11-28.md) | Phase 1: signing safety, state, alerts, campaign tools, records |
+| [consensus](AI_REVIEW_2026-11-28_consensus.md) | Consensus engine integration |
+| [pqc](AI_REVIEW_2026-11-28_pqc.md) | Post-quantum cryptography and the G35 boundary |
+| [economics](AI_REVIEW_2026-11-28_economics.md) | DRT and DGT supply, staking, rewards, fees, slashing |
+| [sdk](AI_REVIEW_2026-11-28_sdk.md) | SDK and the CLI wallet |
+| [release](AI_REVIEW_2026-11-28_release.md) | Release (E06) |
+| [genesis](AI_REVIEW_2026-11-28_genesis.md) | Genesis (E05) |
+
+Defects they found are drafted as issues in [issues/](issues/), to be filed
+when the review opens; each says whether it was fixed and by which commit.
 
 ## To complete when the review opens
 
