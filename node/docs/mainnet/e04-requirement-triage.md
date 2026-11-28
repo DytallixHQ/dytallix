@@ -189,8 +189,8 @@ a published partial mesh within 64 pins. Steps A1 to A7 implement it.
 | BRG-002 | DONE | N/A: bridges are POST MAINNET (D07-Q01). |
 | BRG-003 | DONE | Claim fixed: the security model's bridge boundary section. |
 | BRG-004 | NOT E04 | P02. |
-| OBS-002 | PARTIAL | Core metrics written as text files (gap 7 closed); thresholds and routing open (D12-Q02). |
-| OBS-003 | PARTIAL | Runbooks for every class (gap 15 closed, `docs/operations/`), including restart on a fixed release after a halt (gap 18 closed); roles, thresholds, custodians and channel open (D12-Q02, D14-Q03, E05). |
+| OBS-002 | PARTIAL | Core metrics written as text files (gap 7 closed). Thresholds and routing approved (D12-Q02: [alert rules](../../../launch/approvals/P01_E05_ALERT_RULES_2026-10-10.json), [routing](../../../launch/approvals/P01_E05_ALERT_ROUTING_2026-10-14.json)); the monitor job sends every alert outbound through `curl`, so no release binary carries TLS (G35), proven by the CI monitor and fault-alert drills. Open: the backup person; a proposed validator-isolated rule ([proposal](../../../launch/proposals/T06_SENTRY_WATCH_2026-11-28.md)). |
+| OBS-003 | PARTIAL | Runbooks for every class (gap 15 closed, `docs/operations/`), including restart on a fixed release after a halt (gap 18 closed); thresholds and channel approved (D12-Q02, as OBS-002), roles under the solo launch profile (D14-Q03); open: the backup person and the emergency custody packets (E05). |
 | PERF-001 | NOT E04 | T05. |
 | PERF-002 | NOT E04 | T05. |
 | PERF-003 | POLICY | Gap 13 closed: unit limits are required render inputs, swap and core dumps are off, and adapter limits can be lowered at run time. Values are D06-Q02 and D12-Q01. |
