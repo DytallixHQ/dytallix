@@ -57,7 +57,11 @@ finding that repeats one is still welcome when it adds a concrete case.
 - **A specification that reads two ways:** an issue with the *Specification
   ambiguity* template. Stage 1 asks for one unambiguous specification, and the
   public review reopens it.
+- **Anything else:** a blank issue, as before.
 
+The two templates are live as soon as they are merged, before the review
+window opens; findings sent before the freeze are welcome and answered the
+same way. Whether they count for the bounty is part of its terms.
 Each finding gets a public answer: fixed (with the commit), answered (why it
 is not a defect), or deferred with its gate and reason. Duplicates are linked
 to the first report, which keeps the credit.
