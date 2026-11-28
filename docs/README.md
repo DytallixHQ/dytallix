@@ -38,11 +38,12 @@ Install MkDocs only if you want to preview the documentation site locally.
 - [Node Operators](docs/node-operators.md) — local node and operator notes
 - [Tokenomics](docs/tokenomics.md) — token roles and current public testnet behavior
 - [Security Model](docs/security-model.md) — cryptographic and protocol security model
-- [Whitepapers Index](docs/whitepapers.md) — whitepaper index and bundled documents
+- [Whitepapers Index](docs/whitepapers.md) — current v2.0 papers, the archived v1.0 drafts and their errata
 - [FAQ](docs/faq.md) — common questions and answers
-- [Foundational White Paper (PDF)](docs/assets/whitepapers/dytallix-foundational-white-paper.pdf)
-- [Technical White Paper (PDF)](docs/assets/whitepapers/dytallix-technical-white-paper.pdf)
-- [Tokenomics Paper (PDF)](docs/assets/whitepapers/dytallix-tokenomics-paper.pdf)
+- [Foundational Whitepaper v2.0](whitepapers/Dytallix_Foundational_Whitepaper_v2.md) ([PDF](whitepapers/pdf/Dytallix_Foundational_Whitepaper_v2.pdf))
+- [Technical Whitepaper v2.0](whitepapers/Dytallix_Technical_Whitepaper_v2.md) ([PDF](whitepapers/pdf/Dytallix_Technical_Whitepaper_v2.pdf))
+- [Tokenomics Whitepaper v2.0](whitepapers/Dytallix_Tokenomics_Whitepaper_v2.md) ([PDF](whitepapers/pdf/Dytallix_Tokenomics_Whitepaper_v2.pdf))
+- [Archived v1.0 drafts](archive/v1-jan-2026/README.md) — superseded; kept for the record
 
 ## Local Preview
 
