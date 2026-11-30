@@ -4,6 +4,9 @@ campaign; launch/approvals/P01_T06_SIMULATION_INPUTS_2026-10-14.json:
 replayed and wrong-key recovery transactions): each type at least 3,000
 times on the staging hosts, with zero successes.
 
+  account_recovery.py run --cli DYTALLIX --home HOME --fleet DIR --out DIR --application-config FILE \
+                          --genesis NATIVE_GENESIS --engine-genesis ENGINE_GENESIS --funder LABEL \
+                          --validator ADDR --pin PIN.json [--attempts N] [--types T,...] [--passphrase FILE]
   account_recovery.py verify --evidence FILE --rows FILE --genesis NATIVE_GENESIS
                              --engine-genesis ENGINE_GENESIS
 
@@ -715,14 +718,38 @@ def report(record, show=load.say):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     commands = parser.add_subparsers(dest='command', required=True)
+    # The staging hosts' run (the campaign driver's batches, campaign.py):
+    # the same campaign the CI step runs, from the founder's machine through
+    # the sentry's client channel.
+    r = commands.add_parser('run')
+    for name in ('--cli', '--home', '--fleet', '--out', '--application-config', '--genesis', '--engine-genesis'):
+        r.add_argument(name, type=Path, required=True)
+    r.add_argument('--funder', required=True)
+    r.add_argument('--validator', required=True, help='the client channel address')
+    r.add_argument('--pin', type=Path, required=True, help="the endpoint's channel pin")
+    r.add_argument('--attempts', type=int, default=TARGET)
+    r.add_argument('--types', default=','.join(REASONS))
+    r.add_argument('--passphrase', type=Path)
     v = commands.add_parser('verify')
     for name in ('--evidence', '--rows', '--genesis', '--engine-genesis'):
         v.add_argument(name, type=Path, required=True)
     args = parser.parse_args()
     try:
+        if args.command == 'run':
+            kinds = [k for k in args.types.split(',') if k]
+            for kind in kinds:
+                if kind not in REASONS:
+                    raise Failed(f'{kind!r} is not a account_recovery attack type')
+            if args.attempts <= 0:
+                raise Failed('attempts must be positive')
+            record = run_campaign(args.cli, args.home, args.fleet, args.out, args.application_config, args.funder,
+                                  args.validator, args.pin, args.attempts, kinds, args.genesis.read_bytes(),
+                                  args.engine_genesis.read_bytes(), passphrase=args.passphrase)
+            report(record)
+            return 0 if record['status'] == PASS else 1
         status = verify(json.loads(args.evidence.read_bytes()), args.rows.read_bytes(), args.genesis.read_bytes(),
                         args.engine_genesis.read_bytes())
-    except (Failed, KeyError, TypeError, ValueError) as error:
+    except (Failed, load.Failed, OSError, KeyError, TypeError, ValueError) as error:
         print(f'account_recovery: {error}', file=sys.stderr)
         return 1
     print(status)

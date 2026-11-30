@@ -76,10 +76,21 @@ pub async fn run(args: WalletArgs) -> Result<()> {
     }
 }
 
+/// A wallet name in use is refused: replacing its entry would lose its key.
+fn require_unused_name(keystore: &dytallix_sdk::keystore::Keystore, name: &str) -> Result<()> {
+    if keystore.list().iter().any(|entry| entry.name == name) {
+        return Err(anyhow!(
+            "A wallet named {name} already exists; choose another name with --name"
+        ));
+    }
+    Ok(())
+}
+
 fn create_wallet(name: Option<String>) -> Result<()> {
     let keypair = DytallixKeypair::generate();
     let mut keystore = load_or_create_keystore()?;
     let name = name.unwrap_or_else(default_wallet_name);
+    require_unused_name(&keystore, &name)?;
 
     keystore
         .add_keypair(&keypair, &name)
@@ -125,6 +136,7 @@ fn import_wallet(key_file: PathBuf, name: Option<String>) -> Result<()> {
             .unwrap_or("imported-wallet")
             .to_owned()
     });
+    require_unused_name(&keystore, &name)?;
     keystore
         .add_keypair(&keypair, &name)
         .map_err(humanize_sdk_error)?;

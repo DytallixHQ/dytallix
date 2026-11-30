@@ -130,6 +130,23 @@ Severity 2, validator: 5 or more missed blocks in 10 minutes. Check the
 validator's peers (`dytallix_engine_p2p_peers`), clock synchronization and
 CPU in the history; see [resource-exhaustion.md](resource-exhaustion.md).
 
+### Validator isolated
+
+Proposed, not active: severity 1, validator, judged only when the host's
+configuration sets `isolated_seconds` (proposed E05 value
+`monitor.isolated_seconds`, 180 seconds), which no bundle renders until P01
+approves it ([proposal](../../../launch/proposals/T06_SENTRY_WATCH_2026-11-28.md)).
+It fires when the validator's engine has had no peer
+(`dytallix_engine_p2p_peers` 0) for that long. With two seats the
+validator's one peer is the sentry, so the sentry is down, cut off or
+partitioned while the validator runs, and nothing but the validator sees the
+chain (incident 2026-11-10: the sentry's start failed one minute after the
+validator started, and the only alerts would have been the sentry's
+severity 2 ones). Check the sentry's `dytallix-node` and its supervisor
+report, then its network. Never stop the validator to clear this alert; if
+the validator's height is at or below the halt height of a recovery, follow
+[validator recovery](validator-recovery.md).
+
 ### Disk low
 
 Severity 2, every host: the data disk under 15% free. Grow the disk within

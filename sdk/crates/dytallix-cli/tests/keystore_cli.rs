@@ -158,3 +158,42 @@ fn a_version_1_keystore_is_migrated_before_its_keys_are_used() {
     assert_eq!(std::fs::read_to_string(&export).unwrap(), hex);
     std::fs::remove_dir_all(&home).unwrap();
 }
+
+/// A wallet name already in use is refused, never replaced: the replaced
+/// entry's private key would be lost (AI review, sdk-01).
+#[test]
+fn creating_or_importing_under_a_used_name_keeps_the_wallet() {
+    let home = home("used-name");
+    let pass = passphrase_file(&home, "pass", "cli passphrase\n");
+    let created = run(&home, &pass, &["wallet", "create", "--name", "main"]);
+    assert!(created.status.success(), "{}", text(&created));
+    let before = keystore(&home)["entries"][0].clone();
+
+    let again = run(&home, &pass, &["wallet", "create", "--name", "main"]);
+    assert!(
+        !again.status.success(),
+        "a second create replaced the wallet"
+    );
+    assert!(text(&again).contains("already exists"), "{}", text(&again));
+
+    let export = home.join("main.key");
+    let exported = run(
+        &home,
+        &pass,
+        &["wallet", "export", "--output", export.to_str().unwrap()],
+    );
+    assert!(exported.status.success(), "{}", text(&exported));
+    let imported = run(
+        &home,
+        &pass,
+        &["wallet", "import", export.to_str().unwrap()],
+    );
+    assert!(
+        !imported.status.success(),
+        "an import named main replaced the wallet"
+    );
+
+    let file = keystore(&home);
+    assert_eq!(file["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(file["entries"][0], before);
+}

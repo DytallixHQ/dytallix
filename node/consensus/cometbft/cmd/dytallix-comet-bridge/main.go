@@ -87,6 +87,15 @@ func (c *child) fail(err error) error {
 	return err
 }
 
+// rejection is the application's well-formed refusal of a request. The
+// stream stays usable; only a method that can answer a refusal in its result
+// (Query) turns it into a response instead of an error.
+type rejection struct {
+	method, reason string
+}
+
+func (r *rejection) Error() string { return fmt.Sprintf("application %s: %s", r.method, r.reason) }
+
 // ABCI uses several connections. A single mutex serializes the child protocol.
 // A failed or timed-out exchange poisons the stream; it is never reused.
 func (c *child) call(ctx context.Context, method string, payload, result any) error {
@@ -149,7 +158,7 @@ func (c *child) call(ctx context.Context, method string, payload, result any) er
 		if envelope.Error == "" {
 			return c.fail(errors.New("child returned an unspecified error"))
 		}
-		return fmt.Errorf("application %s: %s", method, envelope.Error)
+		return &rejection{method: method, reason: envelope.Error}
 	}
 	if envelope.Error != "" || len(envelope.Result) == 0 || string(envelope.Result) == "null" {
 		return c.fail(errors.New("child returned an inconsistent response"))

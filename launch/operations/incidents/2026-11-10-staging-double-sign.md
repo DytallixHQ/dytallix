@@ -71,11 +71,15 @@ Bundles sealed before #134 carry the old `host_install.py`, which has no guard. 
 
 ## Still open
 
-These items are carried forward; none of them blocks the closeout:
-- **The startup budget,** including the 60-second cap.
-- **The startup check's scope.**
-- **The sentry's archive mode.**
-- **4 GB staging hosts.**
-- **`Restart=no` on the node unit.** It is why systemd did not restart the sentry.
-- **Catch-up time through consensus.** A replacement of the only validator catches up through consensus rather than block sync. Whether a long chain still fits the 6-hour catch-up objective is not yet measured.
-- **Watching the sentry after the start.** Once the validator starts, only `first-block` watches the sentry.
+Carried forward at closeout; none of them blocked it. Where each stands
+(28 November 2026):
+
+| Item | State |
+|---|---|
+| **The startup budget,** including the 60-second cap | Decided: keep 60,000 ms and the code cap; a node without a checkpoint is brought up by `dytallix-state-check --write-startup-checkpoint`, outside the budget ([decision](../../approvals/P01_T06_STARTUP_BUDGET_2026-11-13.json)). In code: `config.rs` caps every startup budget at 60,000 ms; #137 merged. |
+| **The startup check's scope** | Decided: the scope in [startup checkpoint](../../../node/docs/operations/startup-checkpoint.md), with the complete check on a stopped copy at each quarterly restore drill, before each release upgrade and after any unexplained stop ([decision](../../approvals/P01_T06_STARTUP_CHECK_SCOPE_2026-11-13.json)). In code: the checkpoint commits, merged in #137; `startup_checkpoint_tests` pass. |
+| **The sentry's archive mode** | Decided: keep archive; the sentry's volume is sized for it and its startup relies on the checkpoint ([decision](../../approvals/P01_T06_SENTRY_ARCHIVE_2026-11-13.json)). In code: `host_files.py` renders `block_history` archive for the sentry. |
+| **4 GB staging hosts** | Decided: keep them; T05 on them is the sizing measurement ([decision](../../approvals/P01_T06_STAGING_HOST_MEMORY_2026-11-13.json)). |
+| **`Restart=no` on the node unit** | Decided: the validator keeps `Restart=no`; the sentry and endpoint restart after a crash by signal, three starts in 10 minutes at most ([decision](../../approvals/P01_T06_RESTART_POLICY_2026-11-13.json)). In code: `host_files.py` and its tests; the agent's `start` clears the start limit first. Reaches a host with its next sealed bundle. |
+| **Catch-up time through consensus** | Open; a staging measurement on the production hosts (phase 2). |
+| **Watching the sentry after the start** | Open for P01. Nothing on the validator alerts when its only peer, the sentry, goes away: the incident's condition raises only the sentry's severity 2 alerts (tested: `test_alone_and_signing_without_the_isolation_rule_raises_no_alert`). A rule is built but not active until its value is approved ([proposal](../../proposals/T06_SENTRY_WATCH_2026-11-28.md)). |

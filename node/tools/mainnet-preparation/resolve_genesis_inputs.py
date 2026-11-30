@@ -238,6 +238,8 @@ def resolve(values, proposals, records, mode='rehearsal', identity=None):
     exact(records, {'schema', 'status', 'boundary', 'chain_id', 'genesis_time', 'network', 'accounts', 'validators', 'delegations', 'governance_action_classes', 'root'} | extra, 'records')
     if records['status'] not in {'SYNTHETIC', 'ACCEPTED'}: raise ValueError('records status must be SYNTHETIC or ACCEPTED')
     governance = inputs['governance']
+    rows = [c['class'] for c in records['governance_action_classes']]
+    if len(rows) != len(set(rows)): raise ValueError('records repeat a governance action class')
     classes = {c['class']: c['approval_digest'] for c in records['governance_action_classes']}
     if set(classes) != {1, 2}: raise ValueError('records need approval digests for action classes 1 and 2')
     governance['action_classes'] = [

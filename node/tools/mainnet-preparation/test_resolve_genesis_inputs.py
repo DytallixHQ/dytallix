@@ -148,6 +148,12 @@ class ResolverTests(unittest.TestCase):
         self.entry('ordinary_action_costs')['approved'] = [5000] * 11
         self.refused('ordinary_action_costs')
 
+    def test_a_repeated_action_class_is_refused(self):
+        # A second row for class 1 must not silently replace the first's digest.
+        first = self.records['governance_action_classes'][0]
+        self.records['governance_action_classes'].append(dict(first, approval_digest='ab' * 32))
+        self.refused('action class')
+
     def test_records_are_synthetic_or_accepted(self):
         self.records['status'] = 'DRAFT'
         self.refused('records status')

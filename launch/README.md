@@ -23,6 +23,8 @@ Launch: **NO GO**. The [G01–G35 gate list](MAINNET_GATE_MASTER.md) is the read
 - **Hosts:** the [setup values](hosts/SETUP_VALUES.json), the [pin plan template](hosts/PIN_PLAN.template.json), the [proposals](hosts/PROPOSALS.json) and [host setup v1](../node/docs/architecture/host-setup-v1.md)
 - **Operations:** the [objectives](operations/OBJECTIVES.md) and the [runbooks](../node/docs/operations/README.md)
 - **Release:** the [reproducible release](../release/README.md)
+- **Review:** the [public review guide](review/REVIEW_GUIDE.md) and the AI reviews beside it (labelled as AI), prepared before the freeze
+- **Proposals:** drafts awaiting the founder's decision in [proposals/](proposals/); none is approved until a record in approvals/ says so
 
 ## Historical records
 

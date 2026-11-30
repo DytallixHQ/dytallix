@@ -471,6 +471,7 @@ fn signed_recovery_commits_authority_fee_and_receipts_only_at_commit() {
     assert_eq!(stored.accounts[&hex::encode(SPONSOR)].sponsor_nonce, 3);
     assert_eq!(stored.sponsor_receipts.len(), 3);
     assert!(stored.expiry_index.is_empty());
+    crate::consensus_settlement::keyspace_tests::assert_keyspace(&app);
 }
 
 #[test]
